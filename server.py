@@ -1,22 +1,41 @@
 import asyncio
+import json
 from websockets.asyncio.server import serve
 
 clients = set()
 
+usernames = set()
+
 async def handler(ws):
-    clients.add(ws)
-    print(f"Client connected to localhost: {ws.remote_address}")
     try:
-        async for message in ws:
-            print(f"Received a message from {ws.remote_address}")
-            for client in clients:
-                await client.send(message)
-    except Exception as e:
-        print(f"Message not received")
-    finally:
-        clients.remove(ws)
-        print("Client disconnected")
+        joined = json.loads(await ws.recv())
+        username = joined["username"]
+        clients.add(ws)
+        usernames[ws] = username
         
+        print(f"{username} connected")
+        print(f"{len(clients)} online")
+        
+        async for data in ws:
+            data = json.loads(data)
+            message = data["message"]
+            response = {
+                "username": username,
+                "message": message
+            }
+            response = json.dumps(response)
+            
+    except Exception as e:
+        print(f"Connection error")
+        
+    finally:
+        username = usernames.get(ws, "Unknown")
+        print(f"{username} disconnected")
+        clients.remove(ws)
+        usernames.pop(ws, None)
+        print(f"{len(clients)} online")
+
+     
 async def main():
     async with serve(handler, "localhost", 8765):
         print("Server running on port 8765")
