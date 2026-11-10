@@ -28,7 +28,7 @@ async def main():
     username = await asyncio.to_thread(input, "Enter username: ")
     
     async with connect("ws://localhost:8765") as ws:
-        print("Connected to the server as {username}")
+        print(f"Connected to the server as {username}")
         print("Type / to disconnect")
         
         await asyncio.gather(
