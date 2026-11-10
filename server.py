@@ -4,7 +4,7 @@ from websockets.asyncio.server import serve
 
 clients = set()
 
-usernames = set()
+usernames = {}
 
 async def handler(ws):
     try:
@@ -31,7 +31,7 @@ async def handler(ws):
     finally:
         username = usernames.get(ws, "Unknown")
         print(f"{username} disconnected")
-        clients.remove(ws)
+        clients.discard(ws)
         usernames.pop(ws, None)
         print(f"{len(clients)} online")
 

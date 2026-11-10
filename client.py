@@ -9,8 +9,7 @@ async def receive(ws):
         message = data["message"]
         print(f"\n{username}: {message}")
     
-    async for message in ws:
-        print(f"{message}")
+ 
         
 async def send(ws):
     while True:
@@ -22,12 +21,18 @@ async def send(ws):
             "message": message
         }
         
+        data = json.dumps(data)
+        
         await ws.send(data)
         
 async def main():
     username = await asyncio.to_thread(input, "Enter username: ")
     
     async with connect("ws://localhost:8765") as ws:
+        join_data = {
+            "username" : username
+        }
+        await ws.send(json.dumps(join_data))
         print(f"Connected to the server as {username}")
         print("Type / to disconnect")
         
