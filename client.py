@@ -1,7 +1,14 @@
 import asyncio
+import json
 from websockets.asyncio.client import connect
 
 async def receive(ws):
+    async for data in ws:
+        data = json.loads(data)
+        username = data["username"]
+        message = data["message"]
+        print(f"\n{username}: {message}")
+    
     async for message in ws:
         print(f"{message}")
         
@@ -11,11 +18,17 @@ async def send(ws):
         if message == "/":
             await ws.close()
             break
-        await ws.send(message)
+        data = {
+            "message": message
+        }
+        
+        await ws.send(data)
         
 async def main():
+    username = await asyncio.to_thread(input, "Enter username: ")
+    
     async with connect("ws://localhost:8765") as ws:
-        print("Connected to the server")
+        print("Connected to the server as {username}")
         print("Type / to disconnect")
         
         await asyncio.gather(
