@@ -24,6 +24,10 @@ async def handler(ws):
                 "message": message
             }
             response = json.dumps(response)
+            print(f"{username}: {message}")
+            
+            for client in clients.copy():
+                await client.send(response)
             
     except Exception as e:
         print(f"Connection error")
@@ -37,7 +41,7 @@ async def handler(ws):
 
      
 async def main():
-    async with serve(handler, "localhost", 8765):
+    async with serve(handler, "0.0.0.0", 8765):
         print("Server running on port 8765")
         await asyncio.Future()
         
