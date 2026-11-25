@@ -21,6 +21,28 @@ The web client (`client/index.html`) talks to the server over a **WebSocket**
 | `ack`      | `cid`, `seq`                                  | The server stored the message with this `cid`. |
 | `error`    | `text`                                        | Something went wrong (shown to the user). |
 
+## Step 4 additions: accounts and group chats (client side = task 4.3)
+
+These are what the updated client sends/expects. `core.py` (4.2) and
+`db.py` (4.1) need to implement the server side.
+
+| direction | type          | fields                 | meaning |
+|-----------|---------------|------------------------|---------|
+| →         | `register`    | `user`, `password`     | Create an account. Server replies `register_ok` or `error` ("Username already taken"). |
+| ←         | `register_ok` | `user`                 | Account created; the client then sends `login`. |
+| →         | `login`       | + `password`           | Login now carries the password. Wrong password → `error`. |
+| ←         | `login_ok`    | + `chats`              | List of chats the user belongs to, e.g. `["#general","#team"]`. The replay after it only includes messages from those chats. |
+| →         | `join`        | `chat`                 | Create or join a group (name starts with `#`). |
+| ←         | `joined`      | `chat`                 | Joined. Followed by that group's existing messages as `msg`s. |
+| →         | `send`        | `chat`                 | Now any chat the user belongs to (not a member → `error`). |
+
+Server rules: `#general` contains everyone; a `msg` is only sent to members
+of its chat; passwords should be stored hashed (e.g. `hashlib.sha256` with a salt).
+
+Client behaviour: a chat list (drawer on phones, sidebar on wide screens) with
+unread badges; "Create or join a group" box; sign-up / log-in toggle on the
+login screen.
+
 ## Why it guarantees no loss, no duplicates, instant sync
 
 1. **Outbox.** When the user presses Send, the message is saved on the phone

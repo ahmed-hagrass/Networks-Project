@@ -112,14 +112,71 @@
   summary { cursor: pointer; }
   .error { color: var(--bad); font-size: 14px; min-height: 1.4em; margin: 12px 0 0; }
 
+  .switch { margin: 6px 0 0; font-size: 14px; color: var(--muted); text-align: center; }
+  .link { border: 0; background: none; color: var(--accent); padding: 0; font-weight: 600; }
+
   /* ---------- Chat screen ---------- */
-  #chat {
+  #chat { height: 100%; display: flex; }
+  #main {
+    position: relative;
+    flex: 1;
+    min-width: 0;
     height: 100%;
     display: flex;
     flex-direction: column;
-    max-width: 820px;
-    margin: 0 auto;
     background: var(--bg);
+  }
+
+  /* 4.3 chat list: slide-in drawer on phones, fixed sidebar from 800px up */
+  #drawer {
+    position: fixed;
+    inset: 0 auto 0 0;
+    width: min(300px, 85vw);
+    z-index: 20;
+    display: flex;
+    flex-direction: column;
+    background: var(--panel);
+    border-right: 1px solid var(--line);
+    transform: translateX(-100%);
+    transition: transform .2s ease;
+    padding-top: env(safe-area-inset-top, 0px);
+  }
+  #drawer.open { transform: none; }
+  #scrim { position: fixed; inset: 0; z-index: 10; background: rgb(0 0 0 / .35); }
+  .drawer-head { display: flex; align-items: center; justify-content: space-between; padding: 14px 14px 8px; font-size: 18px; }
+  #chatList { list-style: none; margin: 0; padding: 4px 8px; flex: 1; overflow-y: auto; }
+  #chatList button {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    border: 0;
+    background: none;
+    text-align: left;
+    padding: 11px 12px;
+    border-radius: 10px;
+  }
+  #chatList button[aria-current="true"] { background: var(--bg); font-weight: 600; }
+  #chatList .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .badge {
+    min-width: 20px;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: var(--accent);
+    color: var(--accent-text);
+    font-size: 12px;
+    font-weight: 600;
+    text-align: center;
+  }
+  #openDrawer { position: relative; }
+  #openDrawer .badge { position: absolute; top: -6px; right: -8px; }
+  #joinForm { padding: 4px 14px calc(14px + var(--safe-bottom)); border-top: 1px solid var(--line); }
+  .join-row { display: flex; gap: 8px; }
+  .join-row .field { padding: 9px 12px; }
+  .icon { padding: 6px 10px; font-size: 16px; line-height: 1; }
+  @media (min-width: 800px) {
+    #drawer { position: static; transform: none; transition: none; flex: 0 0 280px; }
+    #scrim, #openDrawer, .close-drawer { display: none !important; }
   }
   header {
     display: flex;
@@ -239,10 +296,17 @@
 
     <label for="username">Username</label>
     <input class="field" id="username" name="username" required maxlength="32"
-           autocapitalize="off" autocorrect="off" spellcheck="false">
+           autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false">
 
-    <button class="primary" id="loginBtn" type="submit">Join chat</button>
+    <!-- 4.3: registered accounts. Password is required for both log in and sign up. -->
+    <label for="password">Password</label>
+    <input class="field" id="password" name="password" type="password" required maxlength="64"
+           autocomplete="current-password">
+
+    <button class="primary" id="loginBtn" type="submit">Log in</button>
     <p class="error" id="loginError" role="alert"></p>
+    <p class="switch"><span id="switchText">New here?</span>
+      <button type="button" class="link" id="switchMode">Create an account</button></p>
 
     <details>
       <summary>Server address</summary>
@@ -255,7 +319,27 @@
 
 <!-- ===== Chat screen ===== -->
 <section id="chat" hidden>
+  <!-- 4.3: list of chats (#general + groups). A drawer on phones, a sidebar on wide screens. -->
+  <aside id="drawer" aria-label="Chats">
+    <div class="drawer-head">
+      <b>Chats</b>
+      <button class="ghost icon close-drawer" id="closeDrawer" type="button" aria-label="Close chat list">✕</button>
+    </div>
+    <ul id="chatList"></ul>
+    <form id="joinForm">
+      <label for="joinName">Create or join a group</label>
+      <div class="join-row">
+        <input class="field" id="joinName" placeholder="#group-name" maxlength="32"
+               autocapitalize="off" autocorrect="off" spellcheck="false">
+        <button class="ghost" type="submit">Join</button>
+      </div>
+    </form>
+  </aside>
+  <div id="scrim" hidden></div>
+
+  <div id="main">
   <header>
+    <button class="ghost icon" id="openDrawer" type="button" aria-label="Open chat list">☰<span id="totalUnread" class="badge" hidden></span></button>
     <div class="title">
       <b id="chatName">#general</b>
       <span class="status" id="status" data-state="connecting" aria-live="polite">
@@ -273,6 +357,7 @@
               aria-label="Message" enterkeyhint="send"></textarea>
     <button id="send" type="submit">Send</button>
   </form>
+  </div>
 </section>
 
 <div id="toast" role="alert" hidden></div>
@@ -295,6 +380,11 @@ const state = {
   messages: [],        // [{seq,cid,chat,sender,text,ts}] sorted by seq
   outbox: [],          // [{cid,chat,text,ts,acked}] not yet confirmed by a "msg"
   current: DEFAULT_CHAT,
+  // 4.3 additions
+  password: null,      // kept so the page can log back in by itself after a drop.
+                       // Fine for a LAN class demo; a real app would use a session token.
+  chats: [DEFAULT_CHAT],  // chats this user belongs to (from login_ok / joined)
+  unread: {},          // chat -> number of unseen messages
 };
 const seenSeq = new Set();          // fast duplicate check
 
@@ -302,7 +392,7 @@ function save() {
   const data = {
     user: state.user, server: state.server, lastSeq: state.lastSeq,
     messages: state.messages.slice(-MAX_STORED), outbox: state.outbox,
-    current: state.current,
+    current: state.current, password: state.password, chats: state.chats, unread: state.unread,
   };
   try { localStorage.setItem(STORE_KEY, JSON.stringify(data)); } catch (e) { /* storage full: keep running */ }
 }
@@ -349,7 +439,9 @@ function connect() {
   }
   ws.onopen = () => {
     retryDelay = 500;
-    sendJSON(loginPayload());
+    // 4.3: a new account is registered first; login follows on "register_ok".
+    if (registering) sendJSON({ type: "register", user: state.user, password: state.password });
+    else sendJSON(loginPayload());
   };
   ws.onmessage = ev => {
     let msg;
@@ -368,8 +460,9 @@ function connect() {
 }
 
 function loginPayload() {
-  return { type: "login", user: state.user, last_seq: state.lastSeq };
+  return { type: "login", user: state.user, password: state.password, last_seq: state.lastSeq };
 }
+let registering = false;   // 4.3: true while the "Create account" form is being submitted
 
 function sendJSON(obj) {
   if (ws && ws.readyState === WebSocket.OPEN) {
@@ -415,7 +508,12 @@ function handle(msg) {
 
 function onLoginOk(msg) {
   loggedIn = true;
+  registering = false;
+  setSignUpMode(false);           // next time the form opens, it's "Log in"
   state.user = msg.user || state.user;
+  if (Array.isArray(msg.chats)) {            // 4.3: groups this user is a member of
+    for (const c of msg.chats) addChat(c);
+  }
   showChat();
   setStatus("online");
   // Re-send everything the server has not acknowledged yet. If it was already
@@ -427,8 +525,31 @@ function onLoginOk(msg) {
   save();
 }
 
-// Hook for message types added in later steps.
-function onOtherMessage(msg) {}
+// 4.3: message types for accounts and groups.
+function onOtherMessage(msg) {
+  if (msg.type === "register_ok") {
+    // Account created -> log in with it straight away.
+    registering = false;
+    sendJSON(loginPayload());
+  } else if (msg.type === "joined") {
+    addChat(msg.chat);
+    openChat(msg.chat);
+    save();
+  }
+}
+
+function addChat(chat) {
+  if (chat && !state.chats.includes(chat)) state.chats.push(chat);
+}
+
+function openChat(chat) {
+  state.current = chat;
+  state.unread[chat] = 0;
+  stickToBottom = true;
+  closeDrawer();
+  save();
+  scheduleRender();
+}
 
 function addMessage(m) {
   if (typeof m.seq !== "number" || seenSeq.has(m.seq)) return;   // duplicate
@@ -447,8 +568,13 @@ function addMessage(m) {
   scheduleRender();
 }
 
-// Hook for later steps (e.g. unread counters).
-function onNewMessage(msg) {}
+// 4.3: a message in a chat we're not looking at raises that chat's unread badge.
+function onNewMessage(msg) {
+  addChat(msg.chat);
+  if (msg.chat !== state.current && msg.sender !== state.user) {
+    state.unread[msg.chat] = (state.unread[msg.chat] || 0) + 1;
+  }
+}
 
 let saveTimer = null;
 function saveSoon() {            // history replays can be hundreds of messages: batch the writes
@@ -556,7 +682,40 @@ function render() {
   log.replaceChildren(frag);
   if (stickToBottom) log.scrollTop = log.scrollHeight;
   $("jump").hidden = stickToBottom;
+  $("chatName").textContent = chat;
+  renderChatList();
   updateStatusText();
+}
+
+// 4.3: the chat list with unread badges.
+function renderChatList() {
+  const ul = $("chatList");
+  ul.replaceChildren();
+  let total = 0;
+  for (const chat of state.chats) {
+    const n = state.unread[chat] || 0;
+    total += n;
+    const li = document.createElement("li");
+    const b = document.createElement("button");
+    b.type = "button";
+    b.setAttribute("aria-current", chat === state.current ? "true" : "false");
+    const name = document.createElement("span");
+    name.className = "name";
+    name.textContent = chat;
+    b.append(name);
+    if (n) {
+      const badge = document.createElement("span");
+      badge.className = "badge";
+      badge.textContent = n > 99 ? "99+" : n;
+      b.append(badge);
+    }
+    b.onclick = () => openChat(chat);
+    li.append(b);
+    ul.append(li);
+  }
+  const tb = $("totalUnread");
+  tb.hidden = !total;
+  tb.textContent = total > 99 ? "99+" : total;
 }
 
 log.addEventListener("scroll", () => {
@@ -599,39 +758,84 @@ function showLogin() {
 }
 function failLogin(text) {
   wantConnection = false;
-  if (ws) ws.close();
+  dropSocket();
   showLogin();
   $("loginError").textContent = text;
+}
+
+const FRESH = () => ({ lastSeq: 0, messages: [], outbox: [], current: DEFAULT_CHAT,
+                       chats: [DEFAULT_CHAT], unread: {} });
+
+// 4.3: one form, two modes — "Log in" and "Create account".
+let signUpMode = false;
+$("switchMode").onclick = () => setSignUpMode(!signUpMode);
+function setSignUpMode(on) {
+  signUpMode = on;
+  $("loginBtn").textContent = signUpMode ? "Create account" : "Log in";
+  $("switchText").textContent = signUpMode ? "Already have an account?" : "New here?";
+  $("switchMode").textContent = signUpMode ? "Log in" : "Create an account";
+  $("password").autocomplete = signUpMode ? "new-password" : "current-password";
+  $("loginError").textContent = "";
+}
+
+// Close the current socket without triggering its auto-reconnect.
+function dropSocket() {
+  if (ws) {
+    ws.onclose = ws.onmessage = ws.onopen = null;
+    ws.close();
+    ws = null;
+  }
+  loggedIn = false;
 }
 
 $("loginForm").addEventListener("submit", ev => {
   ev.preventDefault();
   const user = $("username").value.trim();
-  if (!user) return;
+  const password = $("password").value;
+  if (!user || !password) return;
   const server = $("server").value.trim() || defaultServer();
   if (user !== state.user || server !== state.server) {
     // Different account or server: the stored history belongs to someone else.
-    Object.assign(state, { lastSeq: 0, messages: [], outbox: [], current: DEFAULT_CHAT });
+    Object.assign(state, FRESH());
     seenSeq.clear();
   }
   state.user = user;
+  state.password = password;
   state.server = server;
+  registering = signUpMode;
   save();
   $("loginError").textContent = "";
   $("loginBtn").disabled = true;
   wantConnection = true;
-  if (ws) { ws.onclose = null; ws.close(); ws = null; }
+  dropSocket();
   connect();
 });
 
 $("logoutBtn").onclick = () => {
   wantConnection = false;
-  if (ws) ws.close();
+  dropSocket();
   localStorage.removeItem(STORE_KEY);
-  Object.assign(state, { user: null, lastSeq: 0, messages: [], outbox: [], current: DEFAULT_CHAT });
+  Object.assign(state, FRESH(), { user: null, password: null });
   seenSeq.clear();
+  $("password").value = "";
   showLogin();
 };
+
+// 4.3: chat drawer (phones) and "create or join a group".
+function openDrawer() { $("drawer").classList.add("open"); $("scrim").hidden = false; }
+function closeDrawer() { $("drawer").classList.remove("open"); $("scrim").hidden = true; }
+$("openDrawer").onclick = openDrawer;
+$("closeDrawer").onclick = closeDrawer;
+$("scrim").onclick = closeDrawer;
+
+$("joinForm").addEventListener("submit", ev => {
+  ev.preventDefault();
+  let name = $("joinName").value.trim().replace(/\s+/g, "-").toLowerCase();
+  if (!name) return;
+  if (!name.startsWith("#")) name = "#" + name;
+  if (!sendJSON({ type: "join", chat: name })) return toast("Offline — try again when connected");
+  $("joinName").value = "";
+});
 
 const textBox = $("text");
 $("composer").addEventListener("submit", ev => {
