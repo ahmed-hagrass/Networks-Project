@@ -38,6 +38,10 @@ These are what the updated client sends/expects. `core.py` (4.2) and
 
 Server rules: `#general` contains everyone; a `msg` is only sent to members
 of its chat; passwords should be stored hashed (e.g. `hashlib.sha256` with a salt).
+On `join`, replay a **snapshot** of the group's history (read it before
+sending anything). Replaying a live list while new messages arrive sends
+some of them twice, once as live broadcasts and once from the replay. The
+perf burst test caught this. (The web client still dedupes by `seq`.)
 
 Client behaviour: a chat list (drawer on phones, sidebar on wide screens) with
 unread badges; "Create or join a group" box; sign-up / log-in toggle on the
