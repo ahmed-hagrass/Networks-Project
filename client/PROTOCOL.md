@@ -43,6 +43,34 @@ Client behaviour: a chat list (drawer on phones, sidebar on wide screens) with
 unread badges; "Create or join a group" box; sign-up / log-in toggle on the
 login screen.
 
+## Step 5: server stats (page = task 5.4, numbers = metrics.py 5.1 / core 5.2)
+
+`client/stats.html` opens its own WebSocket and sends `{"type":"stats"}` every
+second. **No login is needed** for this request, and the stats socket should
+not be counted as a chat connection. The server answers with one snapshot:
+
+```json
+{
+  "type": "stats",
+  "uptime": 312.4,                       // seconds since server start
+  "connections": {"ws": 4, "tcp": 1},    // logged-in clients per protocol
+  "users_online": ["ahmed", "maya"],
+  "messages_total": 229,                 // messages stored since start
+  "msgs_per_sec": 11.2,                  // averaged over the last few seconds
+  "bytes_in_per_sec": 2100.0,
+  "bytes_out_per_sec": 14800.0,
+  "bytes_in_total": 44700,
+  "bytes_out_total": 299500
+}
+```
+
+Every field is optional — the page shows 0 for anything missing, so it works
+while `metrics.py` is still being built. The page keeps 2 minutes of history
+and draws messages/s, bytes in/out per second and active connections, plus
+headline tiles, the list of online users and a table view.
+
+Open it on the laptop: `http://localhost:8000/stats.html`.
+
 ## Why it guarantees no loss, no duplicates, instant sync
 
 1. **Outbox.** When the user presses Send, the message is saved on the phone
