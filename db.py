@@ -1,7 +1,14 @@
 import sqlite3
+import time
+
 
 def init_db(path="chat.db"):
+    """Create the database file and the messages table if they don't exist."""
     conn = sqlite3.connect(path, check_same_thread=False)
+
+    # id = unique message id (PRIMARY KEY blocks duplicates)
+    # ts = timestamp when the message was saved
+    # delivered = 0 not delivered yet, 1 delivered
     conn.execute("""CREATE TABLE IF NOT EXISTS messages (
         id TEXT PRIMARY KEY,
         sender TEXT NOT NULL,
@@ -11,7 +18,7 @@ def init_db(path="chat.db"):
         delivered INTEGER DEFAULT 0)""")
     conn.commit()
     return conn
-import time
+
 
 def save_message(conn, msg_id, sender, recipient, text):
     """Store a message. Returns False if this ID already exists (duplicate)."""
@@ -22,7 +29,9 @@ def save_message(conn, msg_id, sender, recipient, text):
         conn.commit()
         return True
     except sqlite3.IntegrityError:
+        # the id already exists, so this message is a duplicate
         return False
+
 
 def get_undelivered(conn, user):
     """Messages waiting for this user, oldest first."""
@@ -31,6 +40,8 @@ def get_undelivered(conn, user):
         "WHERE recipient = ? AND delivered = 0 ORDER BY ts", (user,))
     return cur.fetchall()
 
+
 def mark_delivered(conn, msg_id):
+    """Mark a message as delivered so it isn't sent again."""
     conn.execute("UPDATE messages SET delivered = 1 WHERE id = ?", (msg_id,))
     conn.commit()
