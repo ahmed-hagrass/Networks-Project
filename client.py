@@ -99,6 +99,10 @@ async def main():
                 print(response["text"])
                 return
 
+            if response["type"] != "registered":
+                print("Unexpected server response")
+                return
+
             print("Account created!")
 
         elif mode != "1":

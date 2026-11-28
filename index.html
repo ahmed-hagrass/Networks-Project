@@ -416,7 +416,7 @@ function newCid() {
 function defaultServer() {
   const fromUrl = new URLSearchParams(location.search).get("server");
   if (fromUrl) return fromUrl;
-  return `ws://${location.hostname || "localhost"}:8765`;
+  return `ws://${window.location.hostname}:8765`;
 }
 
 /* ====================================================================

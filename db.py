@@ -102,7 +102,7 @@ def messages_after(cursor, user=None, limit=500):
     return [dict(r) for r in rows]
 
 
-def history(chat, before_seq=None, limit=50):
+def chat_history(chat, before_seq=None, limit=50):
     """Last `limit` messages of one chat (for paging old history), oldest first."""
     with _lock:
         if before_seq is None:
@@ -139,7 +139,7 @@ def register_user(name, password):
         return cur.rowcount == 1
 
 
-def verify_user(name, password):
+def check_login(name, password):
     """True if the user exists and the password matches."""
     with _lock:
         row = _db().execute("SELECT salt, pw_hash FROM users WHERE name=?",
@@ -160,7 +160,7 @@ def list_users():
 
 
 # Group chats / DMs
-def dm_name(a, b):
+def dm_chat(a, b):
     """Canonical DM chat name, same for (a,b) and (b,a)."""
     return "dm:" + "|".join(sorted([a, b]))
 

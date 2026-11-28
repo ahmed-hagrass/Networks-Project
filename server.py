@@ -7,9 +7,25 @@ from threading import Thread
 from websockets.asyncio.server import serve
 
 import db
+import core
 
 clients = set()
 usernames = {}
+ws_sessions = {}
+
+
+class WebSocketSession(core.Session):
+
+    def __init__(self, ws):
+        super().__init__()
+        self.ws = ws
+
+    async def send(self, payload):
+        if payload.get("type") == "msg":
+            payload = payload.copy()
+            payload["ts"] = int(payload["ts"] * 1000)
+
+        await send_json(self.ws, payload)
 
 
 async def send_json(ws, data):
@@ -18,6 +34,10 @@ async def send_json(ws, data):
 
 async def handler(ws):
     username = None
+
+    session = WebSocketSession(ws)
+    ws_sessions[ws] = session
+
     try:
         async for raw_data in ws:
             data = json.loads(raw_data)
@@ -26,31 +46,13 @@ async def handler(ws):
             match msg_type:
 
                 case "register":
-                    user = data.get("user")
-                    password = data.get("password")
-
-                    if not user or not password:
-                        await send_json(ws, {
-                            "type": "error",
-                            "text": "Username and password are required"
-                        })
-
-                    elif db.register_user(user, password):
-                        await send_json(ws, {
-                            "type": "register_ok"
-                        })
-
-                    else:
-                        await send_json(ws, {
-                            "type": "error",
-                            "text": "Username already exists"
-                        })
+                    await core.process(session, data)
 
                 case "login":
                     user = data.get("user")
                     password = data.get("password")
 
-                    if not user or not password or not db.verify_user(user, password):
+                    if not user or not password or not db.check_login(user, password):
                         await send_json(ws, {
                             "type": "error",
                             "text": "Incorrect username or password"
@@ -59,106 +61,42 @@ async def handler(ws):
 
                     for old_ws, old_user in list(usernames.items()):
                         if old_user == user:
+                            old_session = ws_sessions.get(old_ws)
+
+                            if old_session:
+                                core.logout(old_session)
+
                             clients.discard(old_ws)
                             usernames.pop(old_ws, None)
+                            ws_sessions.pop(old_ws, None)
+
                             await old_ws.close()
 
                     username = user
                     clients.add(ws)
                     usernames[ws] = username
 
-                    user_chats = db.chats_of(username)
-
-                    await send_json(ws, {
-                        "type": "login_ok",
-                        "user": username,
-                        "chats": user_chats
-                    })
-
-                    last_seq = data.get("last_seq", 0)
-
-                    for message in db.messages_after(last_seq, username):
-                        message["type"] = "msg"
-                        message["ts"] = int(message["ts"] * 1000)
-                        await send_json(ws, message)
+                    await core.process(session, data)
 
                     print(f"{username} connected")
                     print(f"{len(clients)} online")
 
                 case "join":
-                    if username is None:
-                        continue
-
-                    chat = data.get("chat")
-
-                    if not chat:
-                        continue
-
-                    if not db.create_chat(chat, [username]):
-                        db.add_member(chat, username)
-
-                    await send_json(ws, {
-                        "type": "joined",
-                        "chat": chat
+                    await core.process(session, {
+                        "type": "join_group",
+                        "chat": data.get("chat")
                     })
 
                 case "send":
-                    if username is None:
-                        continue
-
-                    cid = data.get("cid")
-                    chat = data.get("chat")
-                    message_text = data.get("text")
-
-                    if not cid or not chat or message_text is None:
-                        await send_json(ws, {
-                            "type": "error",
-                            "text": "Invalid message"
-                        })
-                        continue
-
-                    if not db.is_member(chat, username):
-                        await send_json(ws, {
-                            "type": "error",
-                            "text": "You have not joined this group"
-                        })
-                        continue
-
-                    seq, ts, is_new = db.save_message(
-                        cid, chat, username, message_text
-                    )
-
-                    new_message = {
-                        "type": "msg",
-                        "seq": seq,
-                        "cid": cid,
-                        "chat": chat,
-                        "sender": username,
-                        "text": message_text,
-                        "ts": int(ts * 1000)
-                    }
-
-                    await send_json(ws, {
-                        "type": "ack",
-                        "cid": cid
-                    })
-
-                    if is_new:
-                        print(f"{username} in {chat}: {message_text}")
-
-                    for client in clients.copy():
-                        client_username = usernames.get(client)
-
-                        if db.is_member(chat, client_username):
-                            try:
-                                await send_json(client, new_message)
-                            except Exception:
-                                pass
+                    await core.process(session, data)
 
     except Exception as e:
         print(f"Connection error: {e}")
 
     finally:
+        core.logout(session)
+        ws_sessions.pop(ws, None)
+
         if username is not None and usernames.get(ws) == username:
             clients.discard(ws)
             usernames.pop(ws, None)
@@ -169,7 +107,10 @@ async def handler(ws):
 class HTMLHandler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/" or self.path == "/index.html":
-            path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "index.html")
+            path = os.path.join(
+                os.path.dirname(os.path.abspath(__file__)),
+                "index.html"
+            )
 
             with open(path, "rb") as file:
                 content = file.read()
