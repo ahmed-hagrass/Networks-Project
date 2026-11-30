@@ -15,7 +15,8 @@
   "stats" snapshot built by metrics.py (5.1). The page keeps the last 2 minutes
   of snapshots in memory and draws them as charts. Field list: PROTOCOL.md.
 
-  Open it on the laptop: http://localhost:8000/stats.html
+  Open it on the laptop: http://localhost:8001/stats.html
+  (after: python -m http.server 8001 --directory client)
   (or ?server=ws://host:port to watch another server)
 -->
 <style>
@@ -231,23 +232,30 @@ function setConn(state) {
 /* ---------------- Data ---------------- */
 // Every field is optional so the page keeps working while metrics.py grows.
 function num(x) { return typeof x === "number" && isFinite(x) ? x : 0; }
+// First argument that is a real number (lets us read two field-name styles).
+function pick(...xs) { return num(xs.find(x => typeof x === "number" && isFinite(x))); }
 
+// Accepts both the field names in PROTOCOL.md and the names that Maya's
+// metrics.snapshot() (5.1) returns, e.g. "uptime" or "uptime_s",
+// "msgs_per_sec" or rate.msgs_in_per_s. Whoever wires metrics.py into the
+// server can send snapshot() as it is.
 function onStats(m) {
   lastReply = Date.now();
   setConn("live");
-  const c = m.connections || {};
+  const r = m.rate || {};
+  let c = m.connections ?? m.active_by_protocol ?? m.active_connections ?? {};
   const conns = typeof c === "number" ? c : Object.values(c).reduce((a, b) => a + num(b), 0);
   samples.push({
     t: Date.now(),
     conns,
     byProto: typeof c === "object" ? c : {},
-    rate: num(m.msgs_per_sec),
-    inRate: num(m.bytes_in_per_sec),
-    outRate: num(m.bytes_out_per_sec),
-    inTotal: num(m.bytes_in_total),
-    outTotal: num(m.bytes_out_total),
-    total: num(m.messages_total),
-    uptime: num(m.uptime),
+    rate: pick(m.msgs_per_sec, r.msgs_in_per_s),
+    inRate: pick(m.bytes_in_per_sec, r.bytes_in_per_s),
+    outRate: pick(m.bytes_out_per_sec, r.bytes_out_per_s),
+    inTotal: pick(m.bytes_in_total, m.bytes_in),
+    outTotal: pick(m.bytes_out_total, m.bytes_out),
+    total: pick(m.messages_total, m.messages_in),
+    uptime: pick(m.uptime, m.uptime_s),
     users: Array.isArray(m.users_online) ? m.users_online : [],
   });
   if (samples.length > WINDOW) samples.shift();

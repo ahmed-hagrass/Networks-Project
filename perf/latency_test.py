@@ -49,8 +49,9 @@ async def make_pair(proto, host, chat, ws_port, tcp_port):
     b = ChatClient(proto, host, ws_port, tcp_port)
     await a.open()
     await b.open()
-    await a.login(f"perfA-{proto}-{tag}")
-    await b.login(f"perfB-{proto}-{tag}")
+    # Server usernames: 2-20 letters, digits or "_" (core.py), e.g. "perfA_ws_1a2b3c".
+    await a.login(f"perfA_{proto}_{tag}")
+    await b.login(f"perfB_{proto}_{tag}")
     chat_a = await a.join(chat)
     await b.join(chat_a)
     return a, b, chat_a

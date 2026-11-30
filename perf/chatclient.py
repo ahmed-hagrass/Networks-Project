@@ -93,7 +93,14 @@ class ChatClient:
         last_seq is huge so the server doesn't replay old history into the test."""
         await self.send_json({"type": "register", "user": user, "password": password})
         await self.send_json({"type": "login", "user": user, "password": password, "last_seq": 10**12})
-        await self.wait_for(lambda m: m.get("type") == "login_ok")
+        # The register reply ("register_ok"/"registered" or "Username already taken")
+        # comes first and is skipped. A login error is the last error before login_ok.
+        while True:
+            _, m = await self.wait_for(lambda m: m.get("type") in ("login_ok", "error"))
+            if m["type"] == "login_ok":
+                return
+            if "taken" not in m.get("text", ""):
+                raise RuntimeError(f"login as {user!r} failed: {m.get('text')}")
 
     async def join(self, chat):
         """Join a group; returns the chat to use (falls back to #general if the

@@ -10,8 +10,9 @@ For each protocol and each message size this script measures:
   - throughput: COUNT messages sent back-to-back; msgs/s until B has them all
   - loss and duplicates during the burst (should both be 0)
 
-Usage (server must be running with both WebSocket and TCP listeners):
+Usage (start the server first; a protocol with no listener is skipped):
   python perf/protocol_compare.py
+  python perf/protocol_compare.py --protos ws
   python perf/protocol_compare.py --host 192.168.1.20 --sizes 32 1024 --count 300
 
 Writes a Markdown table to perf/results/protocol_comparison.md (paste it into
@@ -25,10 +26,27 @@ from datetime import datetime
 from latency_test import RESULTS_DIR, measure_latency, measure_throughput, save_rows, summarize
 
 
+async def reachable(host, port):
+    """True if something is listening on host:port (checked before each protocol)."""
+    try:
+        _, w = await asyncio.wait_for(asyncio.open_connection(host, port), 3)
+        w.close()
+        return True
+    except (OSError, asyncio.TimeoutError):
+        return False
+
+
 async def run(args):
     rows = []
+    protos = []
+    for proto in args.protos:
+        port = args.ws_port if proto == "ws" else args.tcp_port
+        if await reachable(args.host, port):
+            protos.append(proto)
+        else:
+            print(f"[{proto.upper():3}] nothing listening on {args.host}:{port} - skipped")
     for size in args.sizes:
-        for proto in ("ws", "tcp"):
+        for proto in protos:
             print(f"[{proto.upper():3}] size {size:5} B: latency...", end="", flush=True)
             lat = await measure_latency(proto, args.host, args.count, args.interval, size,
                                         args.chat, args.ws_port, args.tcp_port)
@@ -78,9 +96,13 @@ def main():
     ap.add_argument("--burst", type=int, default=1000, help="messages in the throughput burst")
     ap.add_argument("--sizes", type=int, nargs="+", default=[32, 1024], help="message sizes in chars")
     ap.add_argument("--chat", default="#perf")
+    ap.add_argument("--protos", nargs="+", choices=["ws", "tcp"], default=["ws", "tcp"],
+                    help="protocols to test (one whose server isn't running is skipped)")
     args = ap.parse_args()
 
     rows = asyncio.run(run(args))
+    if not rows:
+        raise SystemExit("No server reachable - start the chat server first.")
     md = to_markdown(rows, args)
     print()
     print(md)

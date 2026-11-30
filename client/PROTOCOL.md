@@ -73,7 +73,13 @@ while `metrics.py` is still being built. The page keeps 2 minutes of history
 and draws messages/s, bytes in/out per second and active connections, plus
 headline tiles, the list of online users and a table view.
 
-Open it on the laptop: `http://localhost:8000/stats.html`.
+Open it on the laptop: `http://localhost:8001/stats.html`.
+
+The page also understands the field names returned by `metrics.snapshot()`
+(5.1): `uptime_s`, `active_by_protocol`, `messages_in`, `bytes_in`/`bytes_out`
+and `rate.msgs_in_per_s` / `rate.bytes_in_per_s` / `rate.bytes_out_per_s`. So the
+server can reply `{"type": "stats", **metrics.snapshot()}` without renaming
+anything. Until the server handles `stats`, the page shows "No reply from server".
 
 ## Why it guarantees no loss, no duplicates, instant sync
 
@@ -108,10 +114,11 @@ Open it on the laptop: `http://localhost:8000/stats.html`.
 Serve the `client/` folder from the laptop, e.g.
 
 ```
-python -m http.server 8000 --directory client
+python -m http.server 8001 --directory client
 ```
 
-then open `http://<laptop-ip>:8000/` on each phone (same Wi-Fi). The page
+then open `http://<laptop-ip>:8001/` on each phone (same Wi-Fi). Port 8001,
+because `server.py` already uses 8000 for its own HTTP server. The page
 connects to port 8765 on the same host. To use another server address, open
 "Server address" on the login screen or add `?server=ws://host:port` to the URL.
 
