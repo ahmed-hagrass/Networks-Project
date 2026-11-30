@@ -17,7 +17,7 @@ The web client (`client/index.html`) talks to the server over a **WebSocket**
 | type       | fields                                        | meaning |
 |------------|-----------------------------------------------|---------|
 | `login_ok` | `user`                                        | Login accepted. Followed by every missed `msg` (seq > `last_seq`). |
-| `msg`      | `seq`, `cid`, `chat`, `sender`, `text`, `ts`  | A stored message. `seq` is a global, increasing number given by the server/database; `ts` is Unix time in seconds. |
+| `msg`      | `seq`, `cid`, `chat`, `sender`, `text`, `ts`  | A stored message. `seq` is a global, increasing number given by the server/database; `ts` is Unix time in seconds (the client also accepts milliseconds, see below). |
 | `ack`      | `cid`, `seq`                                  | The server stored the message with this `cid`. |
 | `error`    | `text`                                        | Something went wrong (shown to the user). |
 
@@ -29,10 +29,10 @@ These are what the updated client sends/expects. `core.py` (4.2) and
 | direction | type          | fields                 | meaning |
 |-----------|---------------|------------------------|---------|
 | →         | `register`    | `user`, `password`     | Create an account. Server replies `register_ok` or `error` ("Username already taken"). |
-| ←         | `register_ok` | `user`                 | Account created; the client then sends `login`. |
+| ←         | `register_ok` | `user`                 | Account created; the client then sends `login`. (The client also accepts `registered`, which `core.py` currently sends.) |
 | →         | `login`       | + `password`           | Login now carries the password. Wrong password → `error`. |
 | ←         | `login_ok`    | + `chats`              | List of chats the user belongs to, e.g. `["#general","#team"]`. The replay after it only includes messages from those chats. |
-| →         | `join`        | `chat`                 | Create or join a group (name starts with `#`). |
+| →         | `join`        | `chat`                 | Create or join a group: `#` + 1–20 letters, digits or `_` (the client cleans what the user types to fit). |
 | ←         | `joined`      | `chat`                 | Joined. Followed by that group's existing messages as `msg`s. |
 | →         | `send`        | `chat`                 | Now any chat the user belongs to (not a member → `error`). |
 
@@ -114,3 +114,11 @@ python -m http.server 8000 --directory client
 then open `http://<laptop-ip>:8000/` on each phone (same Wi-Fi). The page
 connects to port 8765 on the same host. To use another server address, open
 "Server address" on the login screen or add `?server=ws://host:port` to the URL.
+
+## Timestamps
+
+`ts` is defined as Unix time in **seconds** (what `db.py`/`core.py` store).
+The WebSocket server currently converts it to milliseconds before sending.
+The client accepts both: a value above 10^12 is treated as milliseconds,
+anything else as seconds. So the server does not need a special case for the
+web client, and TCP and WebSocket can send the same value.
