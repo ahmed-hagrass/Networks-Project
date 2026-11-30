@@ -62,3 +62,35 @@ table you can paste into the report).
   history on `join` while new messages arrive sent some messages twice. The
   server must replay a **snapshot** of history (or dedupe by `seq`) — keep this
   in mind for `join` in `core.py`.
+
+## Results for the report (fill in from runs on the real Wi-Fi)
+
+Run on the laptop running the server and a second device on the same Wi-Fi.
+Each script also writes these numbers to `perf/results/`.
+
+**1. Latency** (`latency_test.py --host <laptop-ip> --count 300`)
+
+| Protocol | Mean | Median | p95 | Lost |
+|---|---:|---:|---:|---:|
+| WebSocket | _ ms | _ ms | _ ms | _ |
+
+**2. Protocol comparison** (`protocol_compare.py --host <laptop-ip>`; TCP needs the TCP server)
+
+| Protocol | Msg size | Latency mean | Throughput | Lost | Duplicates | Bytes / msg |
+|---|---:|---:|---:|---:|---:|---:|
+| WebSocket | 32 B | _ ms | _ msg/s | _ | _ | _ |
+| WebSocket | 1024 B | _ ms | _ msg/s | _ | _ | _ |
+| TCP | 32 B | _ ms | _ msg/s | _ | _ | _ |
+| TCP | 1024 B | _ ms | _ msg/s | _ | _ | _ |
+
+**3. Network conditions** (`latency_test.py --label near-router` / `--label far-router`)
+
+| Position | Mean | Median | p95 | Lost |
+|---|---:|---:|---:|---:|
+| Near router | _ ms | _ ms | _ ms | _ |
+| Far from router | _ ms | _ ms | _ ms | _ |
+
+Things to write next to the numbers:
+- End-to-end latency is A → server → B, timed in one process with one clock (no clock sync needed); the ack round-trip separates server time from fan-out.
+- The burst test checks two grading points directly: lost = 0 and duplicates = 0.
+- WebSocket adds a 6–14 byte frame header to every client message; the TCP protocol only adds a newline.
