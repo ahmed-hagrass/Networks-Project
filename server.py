@@ -1,13 +1,14 @@
-
 import asyncio
 import json
 import os
 from http.server import HTTPServer, BaseHTTPRequestHandler
 from threading import Thread
+from urllib.parse import urlsplit
 from websockets.asyncio.server import serve
 
 import db
 import core
+import metrics
 
 clients = set()
 usernames = {}
@@ -29,21 +30,56 @@ class WebSocketSession(core.Session):
 
 
 async def send_json(ws, data):
-    await ws.send(json.dumps(data))
+    raw = json.dumps(data)
+
+    if data.get("type") == "error":
+        metrics.error()
+
+    await ws.send(raw)
+    metrics.msg_out(len(raw), "ws")
 
 
 async def handler(ws):
     username = None
+
+    metrics.conn_opened("ws")
 
     session = WebSocketSession(ws)
     ws_sessions[ws] = session
 
     try:
         async for raw_data in ws:
-            data = json.loads(raw_data)
+
+            # Record every incoming WebSocket message.
+            metrics.msg_in(len(raw_data), "ws")
+
+            # Handle malformed JSON without closing the connection.
+            try:
+                data = json.loads(raw_data)
+            except json.JSONDecodeError:
+                await send_json(ws, {
+                    "type": "error",
+                    "text": "Invalid JSON"
+                })
+                continue
+
+            if not isinstance(data, dict):
+                await send_json(ws, {
+                    "type": "error",
+                    "text": "Message must be a JSON object"
+                })
+                continue
+
             msg_type = data.get("type")
 
             match msg_type:
+
+                case "stats":
+                    await send_json(ws, {
+                        "type": "stats",
+                        **metrics.snapshot(),
+                        "users_online": sorted(set(usernames.values()))
+                    })
 
                 case "register":
                     await core.process(session, data)
@@ -58,19 +94,6 @@ async def handler(ws):
                             "text": "Incorrect username or password"
                         })
                         continue
-
-                    for old_ws, old_user in list(usernames.items()):
-                        if old_user == user:
-                            old_session = ws_sessions.get(old_ws)
-
-                            if old_session:
-                                core.logout(old_session)
-
-                            clients.discard(old_ws)
-                            usernames.pop(old_ws, None)
-                            ws_sessions.pop(old_ws, None)
-
-                            await old_ws.close()
 
                     username = user
                     clients.add(ws)
@@ -90,6 +113,12 @@ async def handler(ws):
                 case "send":
                     await core.process(session, data)
 
+                case _:
+                    await send_json(ws, {
+                        "type": "error",
+                        "text": "Unknown message type"
+                    })
+
     except Exception as e:
         print(f"Connection error: {e}")
 
@@ -103,26 +132,43 @@ async def handler(ws):
             print(f"{username} disconnected")
             print(f"{len(clients)} online")
 
+        metrics.conn_closed("ws")
+
 
 class HTMLHandler(BaseHTTPRequestHandler):
+
     def do_GET(self):
-        if self.path == "/" or self.path == "/index.html":
-            path = os.path.join(
-                os.path.dirname(os.path.abspath(__file__)),
-                "index.html"
-            )
+        request_path = urlsplit(self.path).path
 
-            with open(path, "rb") as file:
-                content = file.read()
+        if request_path == "/" or request_path == "/index.html":
+            filename = "index.html"
 
-            self.send_response(200)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
-            self.send_header("Content-Length", len(content))
-            self.end_headers()
-            self.wfile.write(content)
+        elif request_path == "/stats" or request_path == "/stats.html":
+            filename = "stats.html"
 
         else:
             self.send_error(404, "File not found")
+            return
+
+        path = os.path.join(
+            os.path.dirname(os.path.abspath(__file__)),
+            "client",
+            filename
+        )
+
+        try:
+            with open(path, "rb") as file:
+                content = file.read()
+
+        except FileNotFoundError:
+            self.send_error(404, "HTML file not found")
+            return
+
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", len(content))
+        self.end_headers()
+        self.wfile.write(content)
 
 
 def startHTTP():

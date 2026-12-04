@@ -10,7 +10,7 @@
 
   One self-contained file: HTML (structure), CSS (mobile-first styling) and
   JavaScript (WebSocket client). Open it from the laptop's static file server
-  on each phone, e.g. http://192.168.1.20:8000/  — it connects to the chat
+  on each phone, e.g. http://192.168.1.20:8001/  — it connects to the chat
   server on the same host, port 8765, unless ?server=ws://host:port is given.
 
   The JSON message format it speaks is documented in client/PROTOCOL.md.
@@ -329,7 +329,7 @@
     <form id="joinForm">
       <label for="joinName">Create or join a group</label>
       <div class="join-row">
-        <input class="field" id="joinName" placeholder="#group-name" maxlength="32"
+        <input class="field" id="joinName" placeholder="#group_name" maxlength="21"
                autocapitalize="off" autocorrect="off" spellcheck="false">
         <button class="ghost" type="submit">Join</button>
       </div>
@@ -416,7 +416,7 @@ function newCid() {
 function defaultServer() {
   const fromUrl = new URLSearchParams(location.search).get("server");
   if (fromUrl) return fromUrl;
-  return `ws://${window.location.hostname}:8765`;
+  return `ws://${location.hostname || "localhost"}:8765`;
 }
 
 /* ====================================================================
@@ -527,7 +527,8 @@ function onLoginOk(msg) {
 
 // 4.3: message types for accounts and groups.
 function onOtherMessage(msg) {
-  if (msg.type === "register_ok") {
+  // PROTOCOL.md says "register_ok"; core.py currently sends "registered". Accept both.
+  if (msg.type === "register_ok" || msg.type === "registered") {
     // Account created -> log in with it straight away.
     registering = false;
     sendJSON(loginPayload());
@@ -588,7 +589,7 @@ function saveSoon() {            // history replays can be hundreds of messages:
 function sendMessage(text) {
   text = text.trim();
   if (!text) return;
-  const item = { cid: newCid(), chat: state.current, text, ts: Date.now(), acked: false };
+  const item = { cid: newCid(), chat: state.current, text, ts: Date.now() / 1000, acked: false };
   state.outbox.push(item);           // saved first: survives a crash or lost connection
   save();
   sendJSON({ type: "send", cid: item.cid, chat: item.chat, text: item.text });
@@ -614,11 +615,17 @@ function scheduleRender() {
   setTimeout(() => { renderQueued = false; render(); }, 30);
 }
 
+// The protocol sends "ts" in Unix seconds, but the WebSocket server currently
+// multiplies it by 1000 (milliseconds). Accept both: no Unix time in seconds is
+// above 1e12 (that would be the year 33658), so anything larger is already ms.
+function toMs(ts) {
+  return ts > 1e12 ? ts : ts * 1000;
+}
 function fmtTime(ts) {
-  return new Date(ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  return new Date(toMs(ts)).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 }
 function fmtDay(ts) {
-  const d = new Date(ts), today = new Date();
+  const d = new Date(toMs(ts)), today = new Date();
   const y = new Date(); y.setDate(today.getDate() - 1);
   if (d.toDateString() === today.toDateString()) return "Today";
   if (d.toDateString() === y.toDateString()) return "Yesterday";
@@ -830,9 +837,12 @@ $("scrim").onclick = closeDrawer;
 
 $("joinForm").addEventListener("submit", ev => {
   ev.preventDefault();
-  let name = $("joinName").value.trim().replace(/\s+/g, "-").toLowerCase();
-  if (!name) return;
-  if (!name.startsWith("#")) name = "#" + name;
+  // Server rule (core.py): "#" + 1-20 letters, digits or "_". Clean the input to
+  // match it, so "My Group!" becomes "#my_group" instead of being rejected.
+  let name = $("joinName").value.trim().replace(/^#/, "").replace(/\s+/g, "_")
+    .replace(/[^A-Za-z0-9_]/g, "").toLowerCase().slice(0, 20);
+  if (!name) return toast("Group names use letters, digits and _");
+  name = "#" + name;
   if (!sendJSON({ type: "join", chat: name })) return toast("Offline — try again when connected");
   $("joinName").value = "";
 });
