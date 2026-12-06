@@ -1,0 +1,5 @@
+time,host,proto,size,lat_mean_ms,lat_median_ms,lat_p95_ms,lat_lost,burst,thr_msgs_per_sec,burst_lost,burst_duplicates,client_bytes_per_msg
+2026-12-06T14:58:56,localhost,ws,32,2.036,1.768,2.296,0,1000,2326.0,0,0,104.2
+2026-12-06T14:58:56,localhost,tcp,32,1.557,1.491,2.023,0,1000,2471.1,0,0,105.2
+2026-12-06T14:58:56,localhost,ws,1024,1.714,1.619,2.157,0,1000,1807.0,0,0,1096.2
+2026-12-06T14:58:56,localhost,tcp,1024,1.55,1.472,2.293,0,1000,2420.0,0,0,1097.2
