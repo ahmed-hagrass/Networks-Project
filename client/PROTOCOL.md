@@ -129,3 +129,15 @@ The WebSocket server currently converts it to milliseconds before sending.
 The client accepts both: a value above 10^12 is treated as milliseconds,
 anything else as seconds. So the server does not need a special case for the
 web client, and TCP and WebSocket can send the same value.
+
+## Direct messages (one-to-one)
+
+- To message one user, the client sends `send` with `chat: "@bob"`. `core.py`
+  checks that bob exists and stores the message under one shared name for the
+  pair: `"dm:alice|bob"` (names sorted, so both directions use the same chat).
+- Delivered `msg`s (and `login_ok.chats`) use that `"dm:alice|bob"` name, and
+  only alice and bob receive them.
+- The client shows the chat as `@<the other person>` and always sends replies
+  to `"@<the other person>"`, so it never sends to a `dm:` name.
+- Messaging a user who doesn't exist returns `error` "Cannot message @name";
+  the client then drops that message from its outbox and shows "No user called name".

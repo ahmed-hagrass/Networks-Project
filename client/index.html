@@ -170,7 +170,8 @@
   }
   #openDrawer { position: relative; }
   #openDrawer .badge { position: absolute; top: -6px; right: -8px; }
-  #joinForm { padding: 4px 14px calc(14px + var(--safe-bottom)); border-top: 1px solid var(--line); }
+  #dmForm { padding: 4px 14px 2px; border-top: 1px solid var(--line); }
+  #joinForm { padding: 0 14px calc(14px + var(--safe-bottom)); }
   .join-row { display: flex; gap: 8px; }
   .join-row .field { padding: 9px 12px; }
   .icon { padding: 6px 10px; font-size: 16px; line-height: 1; }
@@ -326,6 +327,15 @@
       <button class="ghost icon close-drawer" id="closeDrawer" type="button" aria-label="Close chat list">✕</button>
     </div>
     <ul id="chatList"></ul>
+    <!-- Direct messages: a one-to-one chat with another user, shown as "@name". -->
+    <form id="dmForm">
+      <label for="dmName">Message a user</label>
+      <div class="join-row">
+        <input class="field" id="dmName" placeholder="username" maxlength="21"
+               autocapitalize="off" autocorrect="off" spellcheck="false">
+        <button class="ghost" type="submit">Chat</button>
+      </div>
+    </form>
     <form id="joinForm">
       <label for="joinName">Create or join a group</label>
       <div class="join-row">
@@ -402,7 +412,21 @@ function load() {
     const data = JSON.parse(localStorage.getItem(STORE_KEY) || "null");
     if (data) Object.assign(state, data);
   } catch (e) { /* corrupted storage: start fresh */ }
-  state.messages.forEach(m => seenSeq.add(m.seq));
+  // Older versions stored DMs under the server's "dm:a|b" name.
+  state.messages.forEach(m => { m.chat = displayChat(m.chat); seenSeq.add(m.seq); });
+  state.chats = [...new Set(state.chats.map(displayChat))];
+}
+
+/* Direct messages.
+ * The client sends a DM to "@bob" (core.py accepts that), but the server stores
+ * and delivers it under one shared name for the pair: "dm:alice|bob". Both
+ * phones show that chat as "@<the other person>" and always send replies to
+ * "@<the other person>", so the server only ever sees the "@name" form. */
+function displayChat(chat) {
+  if (typeof chat !== "string" || !chat.startsWith("dm:")) return chat;
+  const pair = chat.slice(3).split("|");
+  const other = pair.find(u => u !== state.user);
+  return "@" + (other || pair[0]);
 }
 
 /* A unique id per outgoing message. crypto.randomUUID() only exists on
@@ -499,11 +523,25 @@ function handle(msg) {
     }
     case "error":
       if (!loggedIn) failLogin(msg.text || "Login failed");
-      else toast(msg.text || "Server error");
+      else onServerError(msg.text || "Server error");
       break;
     default:
       onOtherMessage(msg);
   }
+}
+
+// core.py rejects a DM to a user who doesn't exist with "Cannot message @name".
+// Those messages could never be delivered, so take them out of the outbox
+// (otherwise they would be re-sent after every reconnect).
+function onServerError(text) {
+  const m = /^Cannot message (@\S+)/.exec(text);
+  if (m) {
+    state.outbox = state.outbox.filter(o => o.chat !== m[1] || o.acked);
+    save();
+    scheduleRender();
+    return toast(`No user called ${m[1].slice(1)}`);
+  }
+  toast(text);
 }
 
 function onLoginOk(msg) {
@@ -512,7 +550,7 @@ function onLoginOk(msg) {
   setSignUpMode(false);           // next time the form opens, it's "Log in"
   state.user = msg.user || state.user;
   if (Array.isArray(msg.chats)) {            // 4.3: groups this user is a member of
-    for (const c of msg.chats) addChat(c);
+    for (const c of msg.chats) addChat(displayChat(c));
   }
   showChat();
   setStatus("online");
@@ -555,7 +593,7 @@ function openChat(chat) {
 function addMessage(m) {
   if (typeof m.seq !== "number" || seenSeq.has(m.seq)) return;   // duplicate
   seenSeq.add(m.seq);
-  const msg = { seq: m.seq, cid: m.cid, chat: m.chat || DEFAULT_CHAT,
+  const msg = { seq: m.seq, cid: m.cid, chat: displayChat(m.chat || DEFAULT_CHAT),
                 sender: m.sender, text: m.text, ts: m.ts };
   // Insert in seq order (almost always at the end).
   let i = state.messages.length;
@@ -834,6 +872,19 @@ function closeDrawer() { $("drawer").classList.remove("open"); $("scrim").hidden
 $("openDrawer").onclick = openDrawer;
 $("closeDrawer").onclick = closeDrawer;
 $("scrim").onclick = closeDrawer;
+
+// Open (or create) a direct-message chat. Nothing is sent to the server until
+// the first message; usernames follow the server rule (2-20 letters, digits, _).
+$("dmForm").addEventListener("submit", ev => {
+  ev.preventDefault();
+  const name = $("dmName").value.trim().replace(/^@/, "");
+  if (!/^[A-Za-z0-9_]{2,20}$/.test(name)) return toast("Usernames are 2-20 letters, digits or _");
+  if (name === state.user) return toast("That's you — pick someone else");
+  const chat = "@" + name;
+  addChat(chat);
+  openChat(chat);
+  $("dmName").value = "";
+});
 
 $("joinForm").addEventListener("submit", ev => {
   ev.preventDefault();

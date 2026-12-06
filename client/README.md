@@ -40,6 +40,7 @@ Report-ready bullet points for the design document. The message format is in
 - Mobile-first layout, safe-area aware (notches), light and dark mode, Enter to send.
 - **Accounts:** one form with "Log in" / "Create account" modes.
 - **Distinct chat logs:** a chat list (a drawer on phones, a sidebar on wide screens) with unread badges. Each chat shows only its own messages.
+- **Direct messages:** a "Message a user" box opens a one-to-one chat shown as `@name`. Only the two people in it receive its messages. The other person gets the chat in their list automatically, with an unread badge.
 - **Groups:** a "Create or join a group" box. Input is cleaned to the server rule (`#` + 1–20 letters, digits or `_`), so "Study Group" becomes `#study_group`.
 - Own messages show as "sending" and then ✓ once delivered. The status line shows "Online / Connecting / Offline · N waiting to send".
 - Each sender gets a stable colour, and messages are grouped by day ("Today", "Yesterday").
@@ -69,3 +70,4 @@ Tested against the team's `server.py`/`core.py`/`db.py`, using two emulated phon
 - Server killed while sending: the message waits in the outbox and is delivered after the restart
 - 0 duplicates after all of the above
 - A group member's message isn't visible to non-members
+- Direct messages, with 4 phones (the rubric's bi-directional test): a message around the circle A→B→C→D→A arrived in about 20 ms each, and each phone saw only its own 2 messages. A back-and-forth A↔B conversation worked without reloading, and the other two phones received none of it.
