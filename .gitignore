@@ -1,1 +1,10 @@
-projectenvironment/__pycache__
+projectenvironment/
+__pycache__/
+*.pyc
+chat.db*
+.vscode/
+db.py
+metrics.py
+client/index.html
+client/stats.html
+core.py
