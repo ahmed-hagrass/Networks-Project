@@ -1,6 +1,8 @@
+
 import asyncio
 import json
 import os
+import socket
 from http.server import HTTPServer, BaseHTTPRequestHandler
 from threading import Thread
 from urllib.parse import urlsplit
@@ -20,6 +22,7 @@ def online_users():
         for session in core.sessions
         if session.user is not None
     })
+
 
 async def send_json(ws, data, count_metrics=True):
     raw = json.dumps(data)
@@ -106,7 +109,6 @@ async def handler(ws):
                         username = session.user
                         clients.add(ws)
                         usernames[ws] = username
-
                         metrics.conn_opened("ws")
 
                 case "register" | "login" | "send" | "join_group":
@@ -120,7 +122,6 @@ async def handler(ws):
                         username = session.user
                         clients.add(ws)
                         usernames[ws] = username
-
                         metrics.conn_opened("ws")
 
                         print(f"{username} connected")
@@ -149,6 +150,7 @@ async def handler(ws):
         if counted_connection:
             metrics.conn_closed("ws")
 
+
 class TCPSession(core.Session):
 
     def __init__(self, writer):
@@ -176,6 +178,26 @@ class TCPSession(core.Session):
 
 async def tcp_handler(reader, writer):
 
+    sock = writer.get_extra_info("socket")
+
+    if sock is not None:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
+
+        for option, value in (
+            ("TCP_KEEPIDLE", 5),
+            ("TCP_KEEPINTVL", 2),
+            ("TCP_KEEPCNT", 3)
+        ):
+            if hasattr(socket, option):
+                try:
+                    sock.setsockopt(
+                        socket.IPPROTO_TCP,
+                        getattr(socket, option),
+                        value
+                    )
+                except OSError:
+                    pass
+
     session = TCPSession(writer)
     counted_connection = False
 
@@ -185,7 +207,6 @@ async def tcp_handler(reader, writer):
     try:
         while True:
 
-            # Each JSON message occupies one line.
             raw_data = await reader.readline()
 
             if not raw_data:
@@ -264,6 +285,7 @@ async def tcp_handler(reader, writer):
 
         print(f"TCP connection closed: {address}")
 
+
 class HTMLHandler(BaseHTTPRequestHandler):
 
     def do_GET(self):
@@ -307,6 +329,7 @@ def startHTTP():
 
     http.serve_forever()
 
+
 async def main():
 
     Thread(target=startHTTP, daemon=True).start()
@@ -320,7 +343,14 @@ async def main():
     async with tcp_server:
         print("TCP server running on port 9000")
 
-        async with serve(handler, "0.0.0.0", 8765):
+        async with serve(
+            handler,
+            "0.0.0.0",
+            8765,
+            ping_interval=5,
+            ping_timeout=5,
+            close_timeout=1
+        ):
             print("WebSocket server running on port 8765")
 
             await asyncio.Future()

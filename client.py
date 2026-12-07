@@ -1,3 +1,4 @@
+
 import asyncio
 import json
 import uuid
@@ -8,6 +9,12 @@ from websockets.asyncio.client import connect
 current_chat = {"name": "#general"}
 last_seq = {"value": 0}
 seen_seq = set()
+pending_messages = {}
+
+active_transport = None
+send_lock = asyncio.Lock()
+stop_event = asyncio.Event()
+
 
 class WebSocketTransport:
 
@@ -23,6 +30,7 @@ class WebSocketTransport:
     async def close(self):
         await self.ws.close()
 
+
 class TCPTransport:
 
     def __init__(self, reader, writer):
@@ -31,7 +39,6 @@ class TCPTransport:
 
     async def send(self, data):
         raw = json.dumps(data) + "\n"
-
         self.writer.write(raw.encode("utf-8"))
         await self.writer.drain()
 
@@ -45,16 +52,20 @@ class TCPTransport:
 
     async def close(self):
         self.writer.close()
-        await self.writer.wait_closed()
+
+        try:
+            await self.writer.wait_closed()
+        except Exception:
+            pass
+
 
 async def receive(transport):
 
     while True:
-
         raw_data = await transport.receive()
 
         if raw_data is None:
-            break
+            raise ConnectionError("Server disconnected")
 
         data = json.loads(raw_data)
 
@@ -65,14 +76,12 @@ async def receive(transport):
                 message = data["text"]
                 seq = data["seq"]
 
-                # Ignore messages already received.
+                last_seq["value"] = max(last_seq["value"], seq)
+
                 if seq in seen_seq:
                     continue
 
                 seen_seq.add(seq)
-
-                # Keep track of the highest sequence number.
-                last_seq["value"] = max(last_seq["value"], seq)
 
                 timestamp = datetime.fromtimestamp(
                     data["ts"] / 1000
@@ -81,7 +90,10 @@ async def receive(transport):
                 print(f"\n[{timestamp}] {username}: {message}")
 
             case "ack":
-                pass
+                cid = data.get("cid")
+
+                if cid is not None:
+                    pending_messages.pop(cid, None)
 
             case "joined":
                 current_chat["name"] = data["chat"]
@@ -90,75 +102,119 @@ async def receive(transport):
             case "error":
                 print(f"\nError: {data['text']}")
 
-async def send(transport):
 
-    while True:
+async def send_pending(transport):
+
+    async with send_lock:
+        for cid, message in list(pending_messages.items()):
+            await transport.send(message)
+
+
+async def send_message(message):
+
+    async with send_lock:
+        transport = active_transport
+
+        if transport is not None:
+            try:
+                await transport.send(message)
+            except Exception:
+                print("\nMessage queued. Waiting for reconnection.")
+
+
+async def send_loop():
+
+    while not stop_event.is_set():
 
         message = await asyncio.to_thread(input, "> ")
 
         if message == "/":
-            await transport.close()
+            stop_event.set()
+
+            if active_transport is not None:
+                try:
+                    await active_transport.close()
+                except Exception:
+                    pass
+
             break
 
         if message.startswith("/join "):
-
             chat = message[6:].strip()
 
             if chat:
-
                 if not chat.startswith("#"):
                     chat = "#" + chat
 
-                await transport.send({
-                    "type": "join",
-                    "chat": chat
-                })
+                if active_transport is not None:
+                    try:
+                        await active_transport.send({
+                            "type": "join",
+                            "chat": chat
+                        })
+                    except Exception:
+                        print("\nCould not send join request.")
+                else:
+                    print("\nNot connected. Join request was not sent.")
 
             continue
 
         if not message.strip():
             continue
 
-        await transport.send({
+        cid = uuid.uuid4().hex
+
+        payload = {
             "type": "send",
-            "cid": uuid.uuid4().hex,
+            "cid": cid,
             "chat": current_chat["name"],
             "text": message
-        })
+        }
 
-async def run_client(transport):
+        pending_messages[cid] = payload
 
-    mode = await asyncio.to_thread(
-        input,
-        "1. Log in\n2. Create account\nChoose: "
-    )
+        await send_message(payload)
 
-    username = await asyncio.to_thread(input, "Username: ")
-    password = await asyncio.to_thread(input, "Password: ")
 
-    if mode == "2":
+async def open_transport(server, protocol, port):
 
+    if protocol == "websocket":
+        uri = f"ws://{server}:{port}"
+        ws = await connect(uri)
+        return WebSocketTransport(ws)
+
+    reader, writer = await asyncio.open_connection(server, port)
+
+    return TCPTransport(reader, writer)
+
+
+async def read_response(transport):
+    raw = await transport.receive()
+
+    if raw is None:
+        raise ConnectionError("Server disconnected")
+
+    return json.loads(raw)
+
+
+async def authenticate(transport, username, password, register):
+
+    if register:
         await transport.send({
             "type": "register",
             "user": username,
             "password": password
         })
 
-        response = json.loads(await transport.receive())
+        response = await read_response(transport)
 
-        if response["type"] == "error":
-            print(response["text"])
-            return
+        if response.get("type") == "error":
+            raise PermissionError(response.get("text", "Registration failed"))
 
-        if response["type"] != "registered":
-            print("Unexpected server response")
-            return
+        if response.get("type") != "registered":
+            raise ConnectionError("Unexpected registration response")
 
         print("Account created!")
-
-    elif mode != "1":
-        print("Invalid choice")
-        return
 
     await transport.send({
         "type": "login",
@@ -167,58 +223,132 @@ async def run_client(transport):
         "last_seq": last_seq["value"]
     })
 
-    response = json.loads(await transport.receive())
+    response = await read_response(transport)
 
-    if response["type"] == "error":
-        print(response["text"])
+    if response.get("type") == "error":
+        raise PermissionError(response.get("text", "Login failed"))
+
+    if response.get("type") != "login_ok":
+        raise ConnectionError("Unexpected login response")
+
+
+async def connection_loop(server, protocol, port, username, password, register):
+
+    global active_transport
+
+    delay = 0.5
+    first_connection = True
+
+    while not stop_event.is_set():
+
+        transport = None
+
+        try:
+            transport = await open_transport(server, protocol, port)
+
+            await authenticate(
+                transport,
+                username,
+                password,
+                register and first_connection
+            )
+
+            first_connection = False
+            active_transport = transport
+
+            print(f"\nConnected as {username}")
+            print(f"Current chat: {current_chat['name']}")
+
+            if delay != 0.5:
+                print("Connection restored.")
+
+            delay = 0.5
+
+            await send_pending(transport)
+
+            await receive(transport)
+
+        except PermissionError as e:
+            print(f"\nAuthentication error: {e}")
+            stop_event.set()
+            return
+
+        except asyncio.CancelledError:
+            raise
+
+        except Exception as e:
+            if not stop_event.is_set():
+                print(f"\nConnection lost: {e}")
+
+        finally:
+            if active_transport is transport:
+                active_transport = None
+
+            if transport is not None:
+                try:
+                    await transport.close()
+                except Exception:
+                    pass
+
+        if stop_event.is_set():
+            break
+
+        print(f"Reconnecting in {delay:.1f} seconds...")
+
+        try:
+            await asyncio.wait_for(stop_event.wait(), timeout=delay)
+        except asyncio.TimeoutError:
+            pass
+
+        delay = min(delay * 2, 5)
+
+
+async def main(server, protocol, port):
+
+    mode = await asyncio.to_thread(
+        input,
+        "1. Log in\n2. Create account\nChoose: "
+    )
+
+    if mode not in ("1", "2"):
+        print("Invalid choice")
         return
 
-    if response["type"] != "login_ok":
-        print("Unexpected server response")
-        return
+    username = await asyncio.to_thread(input, "Username: ")
+    password = await asyncio.to_thread(input, "Password: ")
 
-    print(f"Connected as {username}")
-    print(f"Current chat: {current_chat['name']}")
     print("Type / to disconnect")
     print("Type /join #group-name to join a group")
 
-    receive_task = asyncio.create_task(receive(transport))
-    send_task = asyncio.create_task(send(transport))
-
-    done, pending = await asyncio.wait(
-        [receive_task, send_task],
-        return_when=asyncio.FIRST_COMPLETED
+    connection_task = asyncio.create_task(
+        connection_loop(
+            server,
+            protocol,
+            port,
+            username,
+            password,
+            mode == "2"
+        )
     )
 
-    for task in pending:
-        task.cancel()
+    input_task = asyncio.create_task(send_loop())
 
-    await asyncio.gather(*pending, return_exceptions=True)
-    
-async def main(server, protocol, port):
+    await input_task
 
-    if protocol == "websocket":
+    stop_event.set()
 
-        uri = f"ws://{server}:{port}"
-
-        async with connect(uri) as ws:
-            transport = WebSocketTransport(ws)
-            await run_client(transport)
-
-    elif protocol == "tcp":
-
-        reader, writer = await asyncio.open_connection(
-            server,
-            port
-        )
-
-        transport = TCPTransport(reader, writer)
-
+    if active_transport is not None:
         try:
-            await run_client(transport)
+            await active_transport.close()
+        except Exception:
+            pass
 
-        finally:
-            await transport.close()
+    connection_task.cancel()
+
+    await asyncio.gather(
+        connection_task,
+        return_exceptions=True
+    )
 
 
 if __name__ == "__main__":
@@ -245,7 +375,7 @@ if __name__ == "__main__":
         "--port",
         type=int,
         default=None,
-        help="Server port"
+        help="Connection port"
     )
 
     args = parser.parse_args()
