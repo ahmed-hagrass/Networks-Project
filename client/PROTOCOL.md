@@ -1,143 +1,122 @@
-# Chat protocol used by the web client
+# Chat protocol
 
-The web client (`client/index.html`) talks to the server over a **WebSocket**
-(default `ws://<laptop-ip>:8765`). Every frame is one **JSON object** with a
-`"type"` field. This is the same format `core.py` handles, so any transport
-(WebSocket, TCP) can reuse `core.process()`.
+This describes the protocol exactly as the team's server implements it
+(`server.py` for the transports, `core.py` for the rules, `db.py` for storage).
+The web client (`client/index.html`) and the terminal client (`client.py`)
+both use it.
+
+## Two transports, one message format
+
+Every message is **one JSON object with a `"type"` field**. Only the framing
+(how the end of a message is marked) differs between the two protocols.
+
+| | WebSocket | Custom TCP |
+|---|---|---|
+| Port | 8765 | 9000 |
+| Framing | One JSON object per WebSocket text frame | One JSON object per line, ended by `\n` |
+| Used by | Phones and browsers (`index.html`, `stats.html`), `client.py --protocol websocket` | `client.py --protocol tcp`, `perf/` tests |
+| Overhead per client message | 2–10 B header + 4 B mask | 1 B (the newline) |
+| Dead-connection detection | Ping every 5 s, 5 s timeout | TCP keepalive: probes after 5 s idle, every 2 s, 3 tries |
+
+A newline inside the message text is safe over TCP: `json.dumps` writes it
+as the two characters `\n`, so a real newline byte only ever ends a message.
+
+Both transports hand the decoded object to `core.process()`, so a WebSocket
+user and a TCP user can chat with each other. The HTTP server on port 8000
+serves `index.html` and `stats.html`.
 
 ## Client → server
 
-| type    | fields                          | meaning |
-|---------|---------------------------------|---------|
-| `login` | `user`, `last_seq`              | Log in. `last_seq` = highest `seq` this device has already shown (0 on a new device). |
-| `send`  | `cid`, `chat`, `text`           | Send a message. `cid` is a unique id made by the client; `chat` is `"#general"` for now. |
+| `type` | Fields | Notes |
+|---|---|---|
+| `register` | `user`, `password` | Username: 2–20 letters, digits or `_`. Password: 3+ characters. |
+| `login` | `user`, `password`, `last_seq` | `last_seq` is the highest `seq` this device has already shown (0 on a new device). |
+| `send` | `cid`, `chat`, `text` | `chat` is `#group`, `@user` (direct message), or a `dm:a\|b` name the sender belongs to. `cid` is a unique id made by the client. Text: up to 4000 characters, sent and stored exactly as typed. |
+| `join` | `chat` | Create or join `#group` (`#` + 1–20 letters, digits or `_`). The server also accepts `join_group`. |
+| `stats` | — | No login needed. The stats socket isn't counted as a chat user. |
+
+Everything except `register`, `login` and `stats` needs a login first.
 
 ## Server → client
 
-| type       | fields                                        | meaning |
-|------------|-----------------------------------------------|---------|
-| `login_ok` | `user`                                        | Login accepted. Followed by every missed `msg` (seq > `last_seq`). |
-| `msg`      | `seq`, `cid`, `chat`, `sender`, `text`, `ts`  | A stored message. `seq` is a global, increasing number given by the server/database; `ts` is Unix time in seconds (the client also accepts milliseconds, see below). |
-| `ack`      | `cid`, `seq`                                  | The server stored the message with this `cid`. |
-| `error`    | `text`                                        | Something went wrong (shown to the user). |
+| `type` | Fields | Sent when |
+|---|---|---|
+| `registered` | `text` | The account was created. The client then sends `login`. |
+| `login_ok` | `user`, `chats` | Login accepted. `chats` lists the user's groups and DMs. Followed by every missed `msg` with `seq > last_seq`, in order. |
+| `ack` | `cid`, `seq` | The message with this `cid` is stored. A re-sent `cid` gets the same `seq` again and isn't delivered twice. |
+| `msg` | `seq`, `cid`, `chat`, `sender`, `text`, `ts` | A stored message, pushed only to members of `chat` (`#general`: everyone online). `ts` is Unix time in milliseconds. |
+| `joined` | `chat`, `text` | Joined a group. Followed by its last 50 messages. |
+| `stats` | metrics snapshot + `users_online` | Reply to `stats` (see below). |
+| `error` | `text` | See the error list below. |
 
-## Step 4 additions: accounts and group chats (client side = task 4.3)
+### Errors
 
-These are what the updated client sends/expects. `core.py` (4.2) and
-`db.py` (4.1) need to implement the server side.
+| `text` | Cause |
+|---|---|
+| `Invalid JSON` / `Message must be a JSON object` | The frame or line couldn't be parsed. The connection stays open. |
+| `Unknown message type` | `type` isn't one of the above. |
+| `Login first` | Anything other than `register`/`login`/`stats` before logging in. |
+| `Username already taken` | `register` with an existing name. |
+| `Username: 2-20 letters/digits/_ . Password: 3+ characters` | `register` with an invalid name or password. |
+| `Wrong username or password` | `login` failed. |
+| `cid and text required` | `send` without a `cid` or with empty/blank text. |
+| `Message too long` | `send` with more than 4000 characters. |
+| `Join #name first` | `send` to a group the user isn't in. |
+| `Cannot message @name` | DM to yourself or to a user that doesn't exist. |
+| `chat must be @user or #group` | `send` with any other `chat`. |
+| `Group names look like #name` | `join` with an invalid name. |
 
-| direction | type          | fields                 | meaning |
-|-----------|---------------|------------------------|---------|
-| →         | `register`    | `user`, `password`     | Create an account. Server replies `register_ok` or `error` ("Username already taken"). |
-| ←         | `register_ok` | `user`                 | Account created; the client then sends `login`. (The client also accepts `registered`, which `core.py` currently sends.) |
-| →         | `login`       | + `password`           | Login now carries the password. Wrong password → `error`. |
-| ←         | `login_ok`    | + `chats`              | List of chats the user belongs to, e.g. `["#general","#team"]`. The replay after it only includes messages from those chats. |
-| →         | `join`        | `chat`                 | Create or join a group: `#` + 1–20 letters, digits or `_` (the client cleans what the user types to fit). |
-| ←         | `joined`      | `chat`                 | Joined. Followed by that group's existing messages as `msg`s. |
-| →         | `send`        | `chat`                 | Now any chat the user belongs to (not a member → `error`). |
+## Direct messages
 
-Server rules: `#general` contains everyone; a `msg` is only sent to members
-of its chat; passwords should be stored hashed (e.g. `hashlib.sha256` with a salt).
-On `join`, replay a **snapshot** of the group's history (read it before
-sending anything). Replaying a live list while new messages arrive sends
-some of them twice, once as live broadcasts and once from the replay. The
-perf burst test caught this. (The web client still dedupes by `seq`.)
+- The client sends `chat: "@bob"`. The server stores the message under one
+  shared name for the pair, `dm:alice|bob` (names sorted, so both directions
+  match), and only alice and bob receive it.
+- Delivered `msg`s and `login_ok.chats` use the `dm:alice|bob` name. The web
+  client shows it as `@<the other person>` and replies to `@<the other person>`.
+  Replying to `dm:alice|bob` directly also works, for its two members only.
+- On `Cannot message @name`, the web client drops that message from its
+  outbox and shows "No user called name".
 
-Client behaviour: a chat list (drawer on phones, sidebar on wide screens) with
-unread badges; "Create or join a group" box; sign-up / log-in toggle on the
-login screen.
+## No loss, no duplicates, instant sync
 
-## Step 5: server stats (page = task 5.4, numbers = metrics.py 5.1 / core 5.2)
+1. **Outbox (client):** a message is saved (phone `localStorage`, or memory in
+   `client.py`) *before* it is sent, and kept until its `ack`. Everything
+   un-acked is re-sent after each `login_ok`.
+2. **`cid` dedupe (server):** `UNIQUE(sender, cid)` in SQLite. A re-sent
+   message is acked with its original `seq`, not stored or delivered again.
+3. **`seq` dedupe (client):** a `msg` whose `seq` was already shown is ignored.
+4. **`last_seq` sync:** both clients reconnect automatically (back-off
+   0.5 s → 5 s) and log in with the highest `seq` they've seen. The server
+   replays everything after it, then goes live, so nothing slips through.
 
-`client/stats.html` opens its own WebSocket and sends `{"type":"stats"}` every
-second. **No login is needed** for this request, and the stats socket should
-not be counted as a chat connection. The server answers with one snapshot:
+## Stats
 
-```json
-{
-  "type": "stats",
-  "uptime": 312.4,                       // seconds since server start
-  "connections": {"ws": 4, "tcp": 1},    // logged-in clients per protocol
-  "users_online": ["ahmed", "maya"],
-  "messages_total": 229,                 // messages stored since start
-  "msgs_per_sec": 11.2,                  // averaged over the last few seconds
-  "bytes_in_per_sec": 2100.0,
-  "bytes_out_per_sec": 14800.0,
-  "bytes_in_total": 44700,
-  "bytes_out_total": 299500
-}
-```
+`{"type":"stats"}` returns `metrics.snapshot()` plus `users_online`:
+`uptime_s`, `active_connections`, `active_by_protocol` (`ws`, `tcp`),
+`messages_in`/`messages_out`, `bytes_in`/`bytes_out`,
+`rate.msgs_in_per_s`, `rate.bytes_in_per_s`, `rate.bytes_out_per_s`
+(10 s sliding window), `latency_ms`, `errors` and `per_protocol`.
+`client/stats.html` asks every second and also accepts older field names
+(`connections`, `msgs_per_sec`, ...), treating every field as optional.
 
-Every field is optional — the page shows 0 for anything missing, so it works
-while `metrics.py` is still being built. The page keeps 2 minutes of history
-and draws messages/s, bytes in/out per second and active connections, plus
-headline tiles, the list of online users and a table view.
-
-Open it on the laptop: `http://localhost:8001/stats.html`.
-
-The page also understands the field names returned by `metrics.snapshot()`
-(5.1): `uptime_s`, `active_by_protocol`, `messages_in`, `bytes_in`/`bytes_out`
-and `rate.msgs_in_per_s` / `rate.bytes_in_per_s` / `rate.bytes_out_per_s`. So the
-server can reply `{"type": "stats", **metrics.snapshot()}` without renaming
-anything. Until the server handles `stats`, the page shows "No reply from server".
-
-## Why it guarantees no loss, no duplicates, instant sync
-
-1. **Outbox.** When the user presses Send, the message is saved on the phone
-   (localStorage) *before* it is sent. It stays in the outbox until the
-   server's `ack`. If the connection drops, everything un-acked is re-sent
-   right after the next `login_ok`.
-2. **`cid` deduplication (server side).** Re-sending can deliver the same
-   message twice. The database keeps `cid` UNIQUE, so the second copy is not
-   stored again — the server just `ack`s it with the original `seq`.
-3. **`seq` deduplication (client side).** The client ignores any `msg` whose
-   `seq` it has already displayed.
-4. **`last_seq` sync.** The client sends the highest `seq` it has seen when it
-   logs in; the server replays everything after it. Combined with automatic
-   reconnect (0.5 s → 5 s back-off, plus an immediate retry when the phone
-   comes back online or the tab is reopened), a reconnecting phone catches up
-   without a manual refresh.
-
-## Example
+## Example (WebSocket)
 
 ```
-→ {"type":"login","user":"ahmed","last_seq":4}
-← {"type":"login_ok","user":"ahmed"}
-← {"type":"msg","seq":5,"cid":"m3k1-ab..","chat":"#general","sender":"malak","text":"hi","ts":1764062100.5}
-→ {"type":"send","cid":"m3k2-9f..","chat":"#general","text":"hello!"}
-← {"type":"ack","cid":"m3k2-9f..","seq":6}
-← {"type":"msg","seq":6,"cid":"m3k2-9f..","chat":"#general","sender":"ahmed","text":"hello!","ts":1764062104.1}
+→ {"type":"login","user":"ahmed","password":"••••","last_seq":4}
+← {"type":"login_ok","user":"ahmed","chats":["#general","#team","dm:ahmed|maya"]}
+← {"type":"msg","seq":5,"cid":"m3k1ab","chat":"#general","sender":"malak","text":"hi","ts":1764062100500}
+→ {"type":"send","cid":"m3k29f","chat":"@maya","text":"hello!"}
+← {"type":"ack","cid":"m3k29f","seq":6}
+← {"type":"msg","seq":6,"cid":"m3k29f","chat":"dm:ahmed|maya","sender":"ahmed","text":"hello!","ts":1764062104100}
 ```
 
-## Running the client
+Over TCP the same objects are sent, one per line.
 
-Serve the `client/` folder from the laptop, e.g.
+## Running
 
-```
-python -m http.server 8001 --directory client
-```
-
-then open `http://<laptop-ip>:8001/` on each phone (same Wi-Fi). Port 8001,
-because `server.py` already uses 8000 for its own HTTP server. The page
-connects to port 8765 on the same host. To use another server address, open
-"Server address" on the login screen or add `?server=ws://host:port` to the URL.
-
-## Timestamps
-
-`ts` is defined as Unix time in **seconds** (what `db.py`/`core.py` store).
-The WebSocket server currently converts it to milliseconds before sending.
-The client accepts both: a value above 10^12 is treated as milliseconds,
-anything else as seconds. So the server does not need a special case for the
-web client, and TCP and WebSocket can send the same value.
-
-## Direct messages (one-to-one)
-
-- To message one user, the client sends `send` with `chat: "@bob"`. `core.py`
-  checks that bob exists and stores the message under one shared name for the
-  pair: `"dm:alice|bob"` (names sorted, so both directions use the same chat).
-- Delivered `msg`s (and `login_ok.chats`) use that `"dm:alice|bob"` name, and
-  only alice and bob receive them.
-- The client shows the chat as `@<the other person>` and always sends replies
-  to `"@<the other person>"`, so it never sends to a `dm:` name.
-- Messaging a user who doesn't exist returns `error` "Cannot message @name";
-  the client then drops that message from its outbox and shows "No user called name".
+- Start the server: `python server.py`.
+- Phones (same Wi-Fi): `http://<laptop-ip>:8000/`. Stats: `http://<laptop-ip>:8000/stats.html`.
+- The page connects to `ws://<same host>:8765`. To use another server, open
+  "Server address" on the login screen or add `?server=ws://host:port` to the URL.
+- Without the server's HTTP part, the folder can also be served with
+  `python -m http.server 8001 --directory client`.

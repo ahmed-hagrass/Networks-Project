@@ -463,7 +463,7 @@ function connect() {
   }
   ws.onopen = () => {
     retryDelay = 500;
-    // 4.3: a new account is registered first; login follows on "register_ok".
+    // 4.3: a new account is registered first; login follows on "registered".
     if (registering) sendJSON({ type: "register", user: state.user, password: state.password });
     else sendJSON(loginPayload());
   };
@@ -565,7 +565,7 @@ function onLoginOk(msg) {
 
 // 4.3: message types for accounts and groups.
 function onOtherMessage(msg) {
-  // PROTOCOL.md says "register_ok"; core.py currently sends "registered". Accept both.
+  // The server sends "registered" (an earlier draft of PROTOCOL.md said "register_ok"). Accept both.
   if (msg.type === "register_ok" || msg.type === "registered") {
     // Account created -> log in with it straight away.
     registering = false;
