@@ -15,7 +15,7 @@ subtitle: "CSEN 503, Winter 2026. Salma (M1): server, client.py. Ahmed (M2): web
 Both protocols carry the **same JSON messages**. Every message is one JSON object with a `type` field. Only the *framing* (how message boundaries are marked) differs. `core.process()` handles a decoded message the same way whichever transport it came from, so a WebSocket user and a TCP user can chat with each other.
 
 | Direction | `type` | Fields | Meaning |
-|---|---|---|---|
+|----|------|--------|--------------------|
 | C→S | `register` | `user`, `password` | Create an account. Reply: `registered` or `error`. |
 | C→S | `login` | `user`, `password`, `last_seq` | Log in. `last_seq` is the highest `seq` this device has shown (0 on a new device). |
 | S→C | `login_ok` | `user`, `chats` | Accepted. Followed by every missed `msg` with `seq > last_seq` in the user's chats. |
@@ -117,15 +117,24 @@ Both protocols carry the **same JSON messages**. Every message is one JSON objec
 | WebSocket | 1 KB | 1.71 ms | 2.16 ms | 1807 msg/s | 0 | 0 | 1096 + 6–14 hdr |
 | TCP | 1 KB | 1.55 ms | 2.29 ms | 2420 msg/s | 0 | 0 | 1097 |
 
-**Metric 3: network conditions** (near vs far from the router). *(TODO(Ahmed): `--label near-router` and `--label far-router`.)* *(Optional extra by Malak: scalability, meaning latency vs number of connected clients.)*
+**Metric 3: network conditions** (near vs far from the router). *(TODO(Ahmed): `--label near-router` and `--label far-router`.)*
 
 | Position | Samples | Mean | Median | p95 | Lost |
 |---|---:|---:|---:|---:|---:|
 | Near router | 300 | _ ms | _ ms | _ ms | _ |
 | Far from router | 300 | _ ms | _ ms | _ ms | _ |
 
+**Metric 4: scalability** (Malak: `perf/scalability_test.py`). N idle clients stay connected while A→B latency is measured; WebSocket, 50 samples per N, on one laptop.
+
+| Clients (N) | 1 | 10 | 25 | 50 | 100 |
+|---|---:|---:|---:|---:|---:|
+| Mean | 8.60 ms | 9.33 ms | 8.42 ms | 10.59 ms | 11.16 ms |
+| p95 | 19.69 ms | 20.25 ms | 15.81 ms | 20.56 ms | 19.95 ms |
+| Lost | 0 | 0 | 0 | 0 | 0 |
+
 **Explanation:**
 
 - Both protocols lost 0 and duplicated 0 messages, even in a 1000-message burst, which directly confirms the no-loss and no-duplicate design.
 - TCP is slightly faster, and its throughput lead grows with 1 KB messages, because it has no masking or frame parsing. The client must XOR-mask every byte it sends over WebSocket, and the server unmasks it.
 - On Wi-Fi the radio link dominates, so the gap between protocols is small next to the effect of distance from the router.
+- Going from 1 to 100 connected clients raised mean latency by only about 30% (8.6 → 11.2 ms) with 0 lost: idle connections cost the `asyncio` server almost nothing, and a message is only sent to members of its chat.
