@@ -1,20 +1,3 @@
-"""testclient.py - automatic check of the chat server's guarantees.
-
-Run the server first, then:   python testclient.py [ws://host:8765]
-
-Checks (prints PASS or FAIL for each):
-  1. register + login (and a wrong password is rejected)
-  2. send and ack
-  3. delivery to a second connected user
-  4. no duplicates (same cid sent twice)
-  5. offline sync (a user who was offline gets exactly the missed messages)
-
-Message formats assumed (agree these with Malak if core.py differs):
-  {"type": "register", "user": u, "password": p}
-  {"type": "login",    "user": u, "password": p, "last_seq": n}
-  {"type": "send",     "cid": c, "chat": "#general", "text": t}
-  server -> {"type": "login_ok" | "ack" | "msg" | "error", ...}
-"""
 import asyncio
 import json
 import sys
