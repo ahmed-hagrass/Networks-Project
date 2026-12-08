@@ -23,11 +23,11 @@ Rehearse this once, on the real demo network, before the evaluation.
 4. **New device mid-chat:** log in as A in the laptop browser. The full history appears.
 5. **Graceful close:**
    - Close a phone's tab. The stats page connection count drops at once.
-   - Put a phone in airplane mode. The count should drop within about 10 s (needs Salma's ping and keepalive fix).
+   - Put a phone in airplane mode. The count drops within about 10 s (WebSocket ping every 5 s; TCP keepalive).
 6. **Offline sync (no loss):**
    - Phone B in airplane mode. Others send 3 messages, and B also sends 1 while offline ("1 waiting to send").
    - Turn airplane mode off. Everything syncs without a refresh, once, in order.
-7. **Two protocols:** the TCP terminal and the phones chat in `#general` together. Repeat send, receive and airplane-mode reconnect for TCP (or explain TCP reconnect orally, if `client.py` reconnect isn't merged).
+7. **Two protocols:** the TCP terminal and the phones chat in `#general` together. Then repeat send, receive and reconnect for TCP: turn the laptop running `client.py` offline (or stop and restart the server). It prints "Connection lost", retries (0.5 s → 5 s), then "Connection restored", and a message typed while offline arrives once.
 8. **Server restart (persistence):** stop and restart `server.py`. Phones reconnect by themselves, and history and accounts are still there.
 9. **Extra features:**
    - **Accounts:** register a new user. Show that a wrong password is rejected, and show the hashed password in the DB.
