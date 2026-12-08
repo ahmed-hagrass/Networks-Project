@@ -1,1 +1,5 @@
-projectenvironment/__pycache__
+projectenvironment/
+__pycache__/
+*.pyc
+chat.db*
+.vscode/
