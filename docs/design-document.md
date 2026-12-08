@@ -58,7 +58,7 @@ Both protocols carry the **same JSON messages**. Every message is one JSON objec
 - **Server dedupe:** `UNIQUE(sender, cid)` in SQLite. A re-sent message is acked with its original `seq` and isn't stored or broadcast again.
 - **Client dedupe:** a `msg` whose `seq` has already been shown is ignored.
 - **Instant sync:** the web client reconnects automatically (back-off 0.5 s → 5 s, plus the browser's `online` and `visibilitychange` events). Its `login` carries `last_seq`, and the server replays everything after it, so no refresh is needed.
-- **Dead connections:** a client that disappears without closing (airplane mode) is detected by keepalives: WebSocket ping/pong every 5 s, and TCP keepalive on the TCP socket. It then leaves the online count within about 10 s (measured with packets dropped: 9 s WebSocket, 10 s TCP). *(TODO(Salma): merge the ping and keepalive settings.)*
+- **Dead connections:** a client that disappears without closing (airplane mode) is detected by keepalives: WebSocket ping/pong every 5 s (5 s timeout), and TCP keepalive on the TCP socket (probes after 5 s idle, every 2 s, 3 tries). It then leaves the online count within about 10 s (measured with packets dropped: 9 s WebSocket, 10 s TCP).
 
 # 4. Additional features
 
