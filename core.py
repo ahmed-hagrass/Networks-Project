@@ -90,8 +90,8 @@ async def join_group(s, msg):
 async def handle_send(s, msg):
     chat = str(msg.get("chat", ""))
     cid = str(msg.get("cid", ""))
-    text = str(msg.get("text", "")).strip()
-    if not cid or not text:
+    text = str(msg.get("text", ""))
+    if not cid or not text.strip():
         await error(s, "cid and text required")
         return
     if chat.startswith("@"):  # direct message
