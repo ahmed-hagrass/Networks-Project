@@ -94,6 +94,9 @@ async def handle_send(s, msg):
     if not cid or not text.strip():
         await error(s, "cid and text required")
         return
+    if len(text) > 4000:
+        await error(s, "Message too long")
+        return
     if chat.startswith("@"):  # direct message
         other = chat[1:]
         if other == s.user or not db.user_exists(other):
