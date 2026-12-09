@@ -97,6 +97,10 @@ async def handle_send(s, msg):
     if len(text) > 4000:
         await error(s, "Message too long")
         return
+    if chat.startswith("dm:"):  # reply to a DM chat name like dm:alice|bob
+        members = chat[3:].split("|")
+        if len(members) == 2 and s.user in members:
+            chat = "@" + (members[1] if members[0] == s.user else members[0])
     if chat.startswith("@"):  # direct message
         other = chat[1:]
         if other == s.user or not db.user_exists(other):
@@ -117,7 +121,6 @@ async def handle_send(s, msg):
     if is_new:  # a resent duplicate is acked but never delivered twice
         await deliver(key, {"type": "msg", "seq": seq, "cid": cid, "chat": key,
                             "sender": s.user, "text": text, "ts": ts})
-
 
 async def process(s, msg):
     if not isinstance(msg, dict):
