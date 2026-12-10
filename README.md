@@ -44,8 +44,10 @@ performance tests are in `perf/`, and the documents are in `docs/`.
 You need Python 3.10+ (the server uses `match`).
 
 ```
-pip install websockets
+pip install -r requirements.txt
 ```
+
+(The only package needed is `websockets`; everything else is the Python standard library.)
 
 1. **Start the server** on the laptop:
    ```
