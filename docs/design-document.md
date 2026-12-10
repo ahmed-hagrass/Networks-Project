@@ -105,14 +105,14 @@ Our two graded features are **4.1** and **4.2**. 4.3 and 4.4 are extras.
 - Sender A and receiver B run in **one process**, so a single clock (`time.perf_counter`) times A→server→B, and no clock sync is needed.
 - Wi-Fi runs: home Wi-Fi, server on laptop 1 (fixed), tests on laptop 2. 200–300 samples per row (≥ 10 required), in their own `#perf` group.
 
-**Metric 1: end-to-end latency over Wi-Fi** (WebSocket, 32 B, 300 messages, laptop 2 at a normal spot).
+**Metric 1: end-to-end latency over Wi-Fi** (WebSocket, 32 B, 2 clients A and B, 300 messages, laptop 2 at a normal spot).
 
 | Path | Mean | Median | p95 | Max | Lost |
 |---|---:|---:|---:|---:|---:|
 | Wi-Fi, A→server→B | 35.8 ms | 25.3 ms | 98.0 ms | 301 ms | 0 |
 | Localhost baseline | 2.0 ms | 1.8 ms | 2.3 ms | – | 0 |
 
-**Metric 2: WebSocket vs TCP** (latency, then a 1000-message burst for throughput, loss and duplicates), on localhost and over Wi-Fi.
+**Metric 2: WebSocket vs TCP** (2 clients A and B; latency, then a 1000-message burst for throughput, loss and duplicates), on localhost and over Wi-Fi.
 
 | Protocol | Size | Mean local | Mean Wi-Fi | p95 Wi-Fi | Burst local (msg/s) | Burst Wi-Fi (msg/s) | Lost/Dup |
 |---|---:|---:|---:|---:|---:|---:|---:|
@@ -121,7 +121,7 @@ Our two graded features are **4.1** and **4.2**. 4.3 and 4.4 are extras.
 | WebSocket | 1 KB | 1.71 ms | 27.63 ms | 42.03 ms | 1807 | 237 | 0 / 0 |
 | TCP | 1 KB | 1.55 ms | 35.08 ms | 55.22 ms | 2420 | 127 | 0 / 0 |
 
-**Metric 3: network conditions** (laptop 2 moved; WebSocket, 32 B, 300 messages each).
+**Metric 3: network conditions** (laptop 2 moved; WebSocket, 32 B, 2 clients A and B, 300 messages each).
 
 | Position | Mean | Median | p95 | Max | Lost |
 |---|---:|---:|---:|---:|---:|
