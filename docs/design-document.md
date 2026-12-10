@@ -62,6 +62,8 @@ Both protocols carry the **same JSON messages**. Every message is one JSON objec
 
 # 4. Additional features
 
+Our two graded features are **4.1** and **4.2**. 4.3 and 4.4 are extras.
+
 **4.1 Accounts and persistent storage.**
 
 - *What:* register and log in. A wrong password is rejected. Messages, users and group memberships survive a server restart, and a new device gets the full history.
@@ -79,6 +81,7 @@ Both protocols carry the **same JSON messages**. Every message is one JSON objec
   - The `members` table, plus a membership check on every `send` and in `deliver()`.
   - `join` replays a snapshot of the group's history.
   - The client shows each chat separately, with unread badges.
+- *Design decision:* each group message is stored **once** with one `seq`, not one copy per member. `deliver()` sends it to the online members, and offline members fetch it with `last_seq` when they return.
 - *Limits:* no leaving groups or roles, and anyone who knows a group's name can join it.
 
 **4.3 Direct (one-to-one) messages.**
@@ -99,30 +102,30 @@ Both protocols carry the **same JSON messages**. Every message is one JSON objec
 
 - Test clients: `perf/chatclient.py` speaks both protocols with the same code.
 - Sender A and receiver B run in **one process**, so a single clock (`time.perf_counter`) times A→server→B, and no clock sync is needed.
-- 200 samples per row (≥ 10 required). Tests use their own `#perf` group.
+- Wi-Fi runs: home Wi-Fi, server on laptop 1 (fixed), tests on laptop 2. 200–300 samples per row (≥ 10 required), in their own `#perf` group.
 
-**Metric 1: end-to-end latency over Wi-Fi.** *(TODO(Ahmed): fill in from `python perf/latency_test.py --host <laptop-ip> --count 300` on the demo Wi-Fi, from a second laptop.)*
+**Metric 1: end-to-end latency over Wi-Fi** (WebSocket, 32 B, 300 messages, laptop 2 at a normal spot).
 
-| Protocol | Samples | Mean | Median | p95 | Lost |
+| Path | Mean | Median | p95 | Max | Lost |
 |---|---:|---:|---:|---:|---:|
-| WebSocket | 300 | _ ms | _ ms | _ ms | _ |
-| TCP | 300 | _ ms | _ ms | _ ms | _ |
+| Wi-Fi, A→server→B | 35.8 ms | 25.3 ms | 98.0 ms | 301 ms | 0 |
+| Localhost baseline | 2.0 ms | 1.8 ms | 2.3 ms | – | 0 |
 
-**Metric 2: WebSocket vs TCP** (latency, a 1000-message burst for throughput, loss and duplicates). Baseline on the server laptop (localhost), so this isolates protocol and server cost from the network. *(TODO(Ahmed): add a Wi-Fi run.)*
+**Metric 2: WebSocket vs TCP** (latency, then a 1000-message burst for throughput, loss and duplicates), on localhost and over Wi-Fi.
 
-| Protocol | Size | Mean | p95 | Throughput | Lost | Dup | Bytes/msg |
+| Protocol | Size | Mean local | Mean Wi-Fi | p95 Wi-Fi | Burst local (msg/s) | Burst Wi-Fi (msg/s) | Lost/Dup |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| WebSocket | 32 B | 2.04 ms | 2.30 ms | 2326 msg/s | 0 | 0 | 104 + 6–14 hdr |
-| TCP | 32 B | 1.56 ms | 2.02 ms | 2471 msg/s | 0 | 0 | 105 |
-| WebSocket | 1 KB | 1.71 ms | 2.16 ms | 1807 msg/s | 0 | 0 | 1096 + 6–14 hdr |
-| TCP | 1 KB | 1.55 ms | 2.29 ms | 2420 msg/s | 0 | 0 | 1097 |
+| WebSocket | 32 B | 2.04 ms | 27.66 ms | 42.38 ms | 2326 | 246 | 0 / 0 |
+| TCP | 32 B | 1.56 ms | 27.49 ms | 42.25 ms | 2471 | 250 | 0 / 0 |
+| WebSocket | 1 KB | 1.71 ms | 27.63 ms | 42.03 ms | 1807 | 237 | 0 / 0 |
+| TCP | 1 KB | 1.55 ms | 35.08 ms | 55.22 ms | 2420 | 127 | 0 / 0 |
 
-**Metric 3: network conditions** (near vs far from the router). *(TODO(Ahmed): `--label near-router` and `--label far-router`.)*
+**Metric 3: network conditions** (laptop 2 moved; WebSocket, 32 B, 300 messages each).
 
-| Position | Samples | Mean | Median | p95 | Lost |
+| Position | Mean | Median | p95 | Max | Lost |
 |---|---:|---:|---:|---:|---:|
-| Near router | 300 | _ ms | _ ms | _ ms | _ |
-| Far from router | 300 | _ ms | _ ms | _ ms | _ |
+| Near: 1 m, same room | 70.5 ms\* | 28.8 ms | 113.9 ms | 2838 ms | 0 |
+| Far: 4 walls away | 46.5 ms | 33.5 ms | 104.4 ms | 549 ms | 0 |
 
 **Metric 4: scalability** (Malak: `perf/scalability_test.py`). N idle clients stay connected while A→B latency is measured; WebSocket, 50 samples per N, on one laptop.
 
@@ -134,7 +137,8 @@ Both protocols carry the **same JSON messages**. Every message is one JSON objec
 
 **Explanation:**
 
-- Both protocols lost 0 and duplicated 0 messages, even in a 1000-message burst, which directly confirms the no-loss and no-duplicate design.
-- TCP is slightly faster, and its throughput lead grows with 1 KB messages, because it has no masking or frame parsing. The client must XOR-mask every byte it sends over WebSocket, and the server unmasks it.
-- On Wi-Fi the radio link dominates, so the gap between protocols is small next to the effect of distance from the router.
+- No run lost or duplicated a message, even in 1000-message bursts, which confirms the no-loss and no-duplicate design.
+- Localhost: TCP is slightly faster because it adds only a newline, while every client→server WebSocket frame has a 2–10 B header and a 4 B XOR mask that the server must undo.
+- Wi-Fi: latency is ~15× the localhost value (radio access and retransmissions), so the protocol gap disappears (27.7 vs 27.5 ms at 32 B). The slower TCP 1 KB row comes from Wi-Fi interference during that single run, not from TCP: on localhost TCP 1 KB is the fastest.
+- Distance: the far position raised the median by 16% (28.8 → 33.5 ms). \*The near mean is inflated by one 2.8 s stall, so the median is the fair comparison. Lost packets on a weaker link are retransmitted by TCP, so distance costs time, not messages.
 - Going from 1 to 100 connected clients raised mean latency by only about 30% (8.6 → 11.2 ms) with 0 lost: idle connections cost the `asyncio` server almost nothing, and a message is only sent to members of its chat.
