@@ -4,13 +4,14 @@ Rehearse this once, on the real demo network, before the evaluation.
 
 ## Before the session
 
-- [ ] Laptop: run `python server.py`, and allow Python through the firewall (private networks).
+- [ ] Laptop: run `python server.py`, and allow Python through the firewall.
+- [ ] Windows often marks a phone hotspot as a **Public** network, and a "Private networks only" firewall rule then blocks every phone. In Wi-Fi settings, set the hotspot network to **Private** (or allow Python on Public networks too).
 - [ ] Note the laptop's IP. Phones and laptop are on the **same Wi-Fi**.
 - [ ] Check that the network doesn't block devices from reaching each other (client isolation, common on hotspots and campus Wi-Fi): a phone must be able to open `http://<laptop-ip>:8000/`.
-- [ ] Set phone auto-lock to 10 min, keep them charged, and log in on 4 phones beforehand (accounts A, B, C, D).
+- [ ] Set phone auto-lock to 10 min, keep them charged, and log in on 4 phones beforehand (accounts `a`, `b`, `c`, `d`). Use **lower-case** user and group names everywhere: names are case-sensitive, so `#Study` and `#study` are two different groups.
 - [ ] Laptop browser: `http://<laptop-ip>:8000/stats.html` open on the second screen.
 - [ ] Terminal ready: `python client.py <laptop-ip> --protocol tcp`.
-- [ ] Optional: start from a fresh `chat.db` so the history is clean. Keep the pre-made accounts.
+- [ ] **Don't delete `chat.db`** before the demo: it also holds the accounts. If you must start clean, press **Log out** on every phone and browser first, then stop the server, delete `chat.db*`, start it again and create the accounts again. (The web client also notices a reset by itself and reloads, but logging out first is the safe path.)
 
 ## Live demo, in rubric order
 
@@ -27,7 +28,7 @@ Rehearse this once, on the real demo network, before the evaluation.
 6. **Offline sync (no loss):**
    - Phone B in airplane mode. Others send 3 messages, and B also sends 1 while offline ("1 waiting to send").
    - Turn airplane mode off. Everything syncs without a refresh, once, in order.
-7. **Two protocols:** the TCP terminal and the phones chat in `#general` together. Then repeat send, receive and reconnect for TCP: turn the laptop running `client.py` offline (or stop and restart the server). It prints "Connection lost", retries (0.5 s → 5 s), then "Connection restored", and a message typed while offline arrives once.
+7. **Two protocols:** the TCP terminal and the phones chat in `#general` together. Then repeat send, receive and reconnect for TCP: **stop and restart the server**. `client.py` prints "Connection lost", retries (0.5 s → 5 s), then "Connection restored", and a message typed while it was down arrives once. (Don't use airplane mode on the `client.py` laptop for longer than ~10 s: the terminal client has no keepalive of its own, so it only notices the drop when you type something.)
 8. **Server restart (persistence):** stop and restart `server.py`. Phones reconnect by themselves, and history and accounts are still there.
 9. **Extra features:**
    - **Accounts:** register a new user. Show that a wrong password is rejected, and show the hashed password in the DB.

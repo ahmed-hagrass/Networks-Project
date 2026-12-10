@@ -88,6 +88,14 @@ Everything except `register`, `login` and `stats` needs a login first.
 4. **`last_seq` sync:** both clients reconnect automatically (back-off
    0.5 s → 5 s) and log in with the highest `seq` they've seen. The server
    replays everything after it, then goes live, so nothing slips through.
+5. **Half-open check (web client):** when the phone comes back online or the
+   tab is shown again, the page sends `{"type":"stats"}`. Any reply means the
+   socket is alive; no reply within 3 s means the server already dropped it, so
+   the page closes it and reconnects (step 4).
+6. **Server reset (web client):** a `msg` with a `seq` the page already has but
+   a *different* `cid` means `chat.db` was deleted and `seq` restarted at 1. The
+   page clears its stored history and logs in again with `last_seq = 0`.
+   Creating an account also starts with empty local history.
 
 ## Stats
 

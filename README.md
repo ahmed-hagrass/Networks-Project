@@ -34,8 +34,10 @@ The full design is in [`docs/design-document.pdf`](docs/design-document.pdf)
 | `perf/` | Performance tests: latency, WebSocket vs TCP, network conditions | Ahmed (M2), Malak (M4) |
 | `docs/` | Design document (PDF + source) and demo checklist | Whole team |
 
-The server files will move into a `server/` folder once every branch is merged
-into `main`, so the layout matches the parts of the system.
+The four server modules (`server.py`, `core.py`, `db.py`, `metrics.py`) sit at
+the top level so that `python server.py` runs from a fresh clone with no extra
+setup. The clients are `client/` (web) and `client.py` (terminal), the
+performance tests are in `perf/`, and the documents are in `docs/`.
 
 ## How to run
 
