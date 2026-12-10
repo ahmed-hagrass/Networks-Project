@@ -8,6 +8,7 @@ subtitle: "CSEN 503, Winter 2026. Salma (M1): server, client.py. Ahmed (M2): web
 - **Architecture:** client-server. A Python `asyncio` server on a laptop; phones and laptops on the same Wi-Fi connect by the laptop's LAN IP.
 - **Server parts:** `server.py` (transports: HTTP 8000, WebSocket 8765, TCP 9000), `core.py` (protocol logic shared by both transports), `db.py` (SQLite storage), `metrics.py` (live statistics).
 - **Clients:** `client/index.html` (web app for phones, WebSocket), `client.py` (terminal client, WebSocket or TCP), `client/stats.html` (metrics dashboard).
+- **Network / link layer:** all devices join one Wi-Fi network or hotspot (one IP subnet). The server binds `0.0.0.0`, so it answers on the laptop's LAN IP, and phones find it by typing `http://<laptop-ip>:8000` (no discovery protocol). This needs an access point without client isolation and a firewall that allows ports 8000, 8765 and 9000.
 - **Transport layer:** both protocols run over **TCP**, which gives reliable, in-order bytes on one connection. Our application layer adds message identity, deduplication and resynchronisation across *reconnects*, which TCP alone can't provide.
 
 # 2. Application-layer protocols
