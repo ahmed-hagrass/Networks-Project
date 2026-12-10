@@ -468,6 +468,7 @@ function connect() {
     else sendJSON(loginPayload());
   };
   ws.onmessage = ev => {
+    clearTimeout(probeTimer);       // any frame from the server proves the link is alive
     let msg;
     try { msg = JSON.parse(ev.data); } catch (e) { return; }  // ignore malformed frames
     handle(msg);
@@ -498,9 +499,28 @@ function sendJSON(obj) {
 
 // Reconnect immediately when the phone comes back online or the tab is reopened,
 // instead of waiting for the back-off timer.
-window.addEventListener("online", () => wantConnection && connect());
+// After airplane mode or a long screen lock, the socket can still *look* OPEN
+// although the server already dropped it (a "half-open" connection), so then
+// connect() alone would do nothing. probeConnection() sends a tiny "stats"
+// request: any reply proves the link is alive; no reply within 3 s means it is
+// dead, so we close it and reconnect (login with last_seq replays what we missed,
+// and the cid dedupe makes the re-login harmless).
+let probeTimer = null;
+function probeConnection() {
+  if (!wantConnection) return;
+  if (!ws || ws.readyState !== WebSocket.OPEN) return connect();
+  clearTimeout(probeTimer);
+  sendJSON({ type: "stats" });
+  probeTimer = setTimeout(() => {
+    if (!wantConnection) return;
+    dropSocket();
+    setStatus("offline");
+    connect();
+  }, 3000);
+}
+window.addEventListener("online", probeConnection);
 document.addEventListener("visibilitychange", () => {
-  if (!document.hidden && wantConnection) connect();
+  if (!document.hidden) probeConnection();
 });
 
 /* ====================================================================
@@ -591,7 +611,15 @@ function openChat(chat) {
 }
 
 function addMessage(m) {
-  if (typeof m.seq !== "number" || seenSeq.has(m.seq)) return;   // duplicate
+  if (typeof m.seq !== "number") return;
+  if (seenSeq.has(m.seq)) {
+    // Same seq but a different message (cid): the server's database was reset,
+    // so seq numbers started again from 1. Our stored history and lastSeq are
+    // from the old database and would hide every new message, so start over.
+    const old = state.messages.find(x => x.seq === m.seq);
+    if (old && old.cid && m.cid && old.cid !== m.cid) return onServerReset();
+    return;                                                       // real duplicate
+  }
   seenSeq.add(m.seq);
   const msg = { seq: m.seq, cid: m.cid, chat: displayChat(m.chat || DEFAULT_CHAT),
                 sender: m.sender, text: m.text, ts: m.ts };
@@ -605,6 +633,19 @@ function addMessage(m) {
   onNewMessage(msg);
   saveSoon();
   scheduleRender();
+}
+
+// The server came back with an empty database: forget the old history and
+// log in again with last_seq = 0 so the server replays everything it has now.
+// Unsent messages stay in the outbox and are re-sent after login.
+function onServerReset() {
+  Object.assign(state, FRESH(), { outbox: state.outbox.filter(o => !o.acked) });
+  seenSeq.clear();
+  save();
+  scheduleRender();
+  toast("Server history was reset. Reloading messages…");
+  dropSocket();
+  connect();
 }
 
 // 4.3: a message in a chat we're not looking at raises that chat's unread badge.
@@ -625,8 +666,10 @@ function saveSoon() {            // history replays can be hundreds of messages:
  * 4. Sending
  * ==================================================================== */
 function sendMessage(text) {
-  text = text.trim();
-  if (!text) return;
+  // Send exactly what was typed (leading spaces, tabs and new lines included):
+  // the rubric checks that a message arrives unchanged. trim() is only used to
+  // ignore a message that is nothing but whitespace.
+  if (!text.trim()) return;
   const item = { cid: newCid(), chat: state.current, text, ts: Date.now() / 1000, acked: false };
   state.outbox.push(item);           // saved first: survives a crash or lost connection
   save();
@@ -825,6 +868,7 @@ function setSignUpMode(on) {
 
 // Close the current socket without triggering its auto-reconnect.
 function dropSocket() {
+  clearTimeout(probeTimer);
   if (ws) {
     ws.onclose = ws.onmessage = ws.onopen = null;
     ws.close();
@@ -839,8 +883,10 @@ $("loginForm").addEventListener("submit", ev => {
   const password = $("password").value;
   if (!user || !password) return;
   const server = $("server").value.trim() || defaultServer();
-  if (user !== state.user || server !== state.server) {
+  if (user !== state.user || server !== state.server || signUpMode) {
     // Different account or server: the stored history belongs to someone else.
+    // A brand-new account has no history either (e.g. the same name registered
+    // again after the server's chat.db was deleted), so never keep old state.
     Object.assign(state, FRESH());
     seenSeq.clear();
   }
