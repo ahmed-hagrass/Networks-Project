@@ -92,8 +92,6 @@ async def receive(transport):
                     chat = "DM"
                 print(f"\n[{timestamp}] [{chat}] {username}: {message}")
 
-                print(f"\n[{timestamp}] {username}: {message}")
-
             case "ack":
                 cid = data.get("cid")
 
