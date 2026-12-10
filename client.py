@@ -86,6 +86,11 @@ async def receive(transport):
                 timestamp = datetime.fromtimestamp(
                     data["ts"] / 1000
                 ).strftime("%H:%M")
+                
+                chat = data.get("chat", "")
+                if chat.startswith("dm:"):
+                    chat = "DM"
+                print(f"\n[{timestamp}] [{chat}] {username}: {message}")
 
                 print(f"\n[{timestamp}] {username}: {message}")
 
@@ -156,6 +161,15 @@ async def send_loop():
                         print("\nCould not send join request.")
                 else:
                     print("\nNot connected. Join request was not sent.")
+
+            continue
+        
+        if message.startswith("/dm "):
+            user = message[4:].strip().lstrip("@")
+
+            if user:
+                current_chat["name"] = "@" + user
+                print(f"\nNow messaging @{user} (direct message)")
 
             continue
 
@@ -319,6 +333,7 @@ async def main(server, protocol, port):
 
     print("Type / to disconnect")
     print("Type /join #group-name to join a group")
+    print("Type /dm username to send direct messages")
 
     connection_task = asyncio.create_task(
         connection_loop(
