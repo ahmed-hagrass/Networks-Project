@@ -188,6 +188,16 @@ async def main():
     check("7. group: member receives, non-member does not",
           got7 is not None and not leak7, f"member got={got7} non-member got={leak7}")
 
+    # ---- 8. DM: only the receiver gets it ---------------------------
+    cid8 = f"dm_{RUN}"
+    await c1.send({"type": "send", "cid": cid8, "chat": f"@{t2}", "text": "just for t2"})
+    got8 = await c2b.wait_for(lambda m: m.get("type") == "msg" and m.get("cid") == cid8)
+    await asyncio.sleep(1.0)
+    leak8 = [m for m in c3.inbox if m.get("cid") == cid8]
+    check("8. DM: receiver gets it, a third user does not",
+          got8 is not None and str(got8.get("chat", "")).startswith("dm:") and not leak8,
+          f"receiver got={got8} third user got={leak8}")
+
     for c in (c1, c2b, c3):
         await c.close()
 
