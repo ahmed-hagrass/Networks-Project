@@ -36,6 +36,7 @@ def _trim(events, now):
 
 
 def conn_opened(proto="ws"):
+    """A client logged in: one more active connection."""
     global _total_conns, _peak_conns
     _active[proto] += 1
     _total_conns += 1
@@ -43,11 +44,13 @@ def conn_opened(proto="ws"):
 
 
 def conn_closed(proto="ws"):
+    """A client disconnected (closed, crashed or timed out by keepalive)."""
     if _active[proto] > 0:
         _active[proto] -= 1
 
 
 def msg_in(nbytes, proto="ws"):
+    """Count one message of nbytes received from a client."""
     global _msgs_in, _bytes_in
     now = time.time()
     _msgs_in += 1
@@ -59,6 +62,7 @@ def msg_in(nbytes, proto="ws"):
 
 
 def msg_out(nbytes, proto="ws"):
+    """Count one message of nbytes sent to a client."""
     global _msgs_out, _bytes_out
     now = time.time()
     _msgs_out += 1
@@ -70,11 +74,13 @@ def msg_out(nbytes, proto="ws"):
 
 
 def error():
+    """Count one error reply."""
     global _errors
     _errors += 1
 
 
 def record_latency(ms):
+    """Store one latency sample in milliseconds (oldest dropped after 1000)."""
     _latencies.append(ms)
 
 
@@ -87,6 +93,7 @@ def _rate(events):
 
 
 def _percentile(sorted_vals, p):
+    """Value below which p% of the sorted samples fall (p=50 is the median)."""
     if not sorted_vals:
         return 0.0
     i = min(len(sorted_vals) - 1, int(round(p / 100 * (len(sorted_vals) - 1))))
