@@ -163,6 +163,14 @@ async def main():
           and [m.get("text") for m in missed] == ["offline 1", "offline 2", "offline 3"],
           f"expected seqs {expected}, got {[(m.get('seq'), m.get('text')) for m in missed]}")
 
+    # ---- 6. encapsulation: tricky text arrives exactly as sent -------
+    tricky = 'مرحبا "quotes" {braces} [x] a|b back\\slash\nsecond line\ttab'
+    cid6 = f"enc_{RUN}"
+    await c1.send({"type": "send", "cid": cid6, "chat": CHAT, "text": tricky})
+    got6 = await c2b.wait_for(lambda m: m.get("type") == "msg" and m.get("cid") == cid6)
+    check("6. encapsulation: Arabic, quotes, braces, newline, tab arrive exactly",
+          got6 is not None and got6.get("text") == tricky, f"got={got6}")
+
     for c in (c1, c2b):
         await c.close()
 
