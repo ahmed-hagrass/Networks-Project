@@ -40,13 +40,13 @@ def _db():
 def _init_schema(c):
     c.executescript("""
     CREATE TABLE IF NOT EXISTS messages (
-        seq    INTEGER PRIMARY KEY AUTOINCREMENT,  
-        cid    TEXT NOT NULL,                      
-        chat   TEXT NOT NULL,                      
+        seq    INTEGER PRIMARY KEY AUTOINCREMENT,  -- global order number, never reused
+        cid    TEXT NOT NULL,                      -- id the client chose (for dedupe)
+        chat   TEXT NOT NULL,                      -- #general, #group or dm:a|b
         sender TEXT NOT NULL,
-        text   TEXT NOT NULL,
-        ts     REAL NOT NULL,
-        UNIQUE (sender, cid)
+        text   TEXT NOT NULL,                      -- stored exactly as typed
+        ts     REAL NOT NULL,                      -- server time, seconds
+        UNIQUE (sender, cid)                       -- same message twice = stored once
     );
     CREATE INDEX IF NOT EXISTS idx_messages_chat ON messages(chat, seq);
 
@@ -131,12 +131,14 @@ def chat_history(chat, before_seq=None, limit=50):
 
 
 def max_seq():
+    """Highest seq stored so far (0 for an empty database)."""
     with _lock:
         return _db().execute("SELECT COALESCE(MAX(seq), 0) FROM messages").fetchone()[0]
 
 
 # Users (registration + login)
 def _hash(password, salt):
+    """PBKDF2-SHA256, 100k rounds: slow on purpose, so guessing is expensive."""
     return hashlib.pbkdf2_hmac("sha256", password.encode(), salt, 100_000)
 
 
@@ -163,11 +165,13 @@ def check_login(name, password):
 
 
 def user_exists(name):
+    """True if an account with this name exists (used before sending a DM)."""
     with _lock:
         return _db().execute("SELECT 1 FROM users WHERE name=?", (name,)).fetchone() is not None
 
 
 def list_users():
+    """All usernames, sorted."""
     with _lock:
         return [r["name"] for r in _db().execute("SELECT name FROM users ORDER BY name")]
 
@@ -192,6 +196,7 @@ def create_chat(name, members, kind="group"):
 
 
 def add_member(chat, user):
+    """Add a user to an existing group (does nothing if already a member)."""
     with _lock:
         c = _db()
         c.execute("INSERT OR IGNORE INTO members(chat, user) VALUES (?, ?)", (chat, user))
@@ -219,6 +224,7 @@ def chats_of(user):
 
 
 def members_of(chat):
+    """Usernames in a group or DM (core.deliver sends only to these)."""
     with _lock:
         return [r["user"] for r in _db().execute(
             "SELECT user FROM members WHERE chat=?", (chat,))]
