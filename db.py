@@ -1,3 +1,16 @@
+"""db.py - everything the server stores, in one SQLite file (chat.db).
+
+Tables:
+  messages  every accepted message; seq is its global number, and
+            UNIQUE(sender, cid) makes a re-sent message impossible to store twice
+  users     accounts: a random salt and a PBKDF2 hash, never the password
+  chats     #general (public), groups, and DMs (named dm:alice|bob)
+  members   who is in which group or DM
+
+Because history is on disk, it survives a server restart and is sent to
+any device the user logs in on. One lock keeps the threads from writing
+at the same time; WAL mode lets reads continue during a write.
+"""
 import hashlib
 import hmac
 import os
