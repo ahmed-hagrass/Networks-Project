@@ -1,18 +1,26 @@
+"""metrics.py - live server statistics for the stats page.
+
+server.py calls the small functions below on every event (a connection
+opens or closes, a message comes in or goes out). snapshot() turns the
+counters into one dict; the server sends it as {"type": "stats"} and
+client/stats.html redraws it every second, without a page reload.
+Counters are kept per protocol ("ws" or "tcp") so both can be compared.
+"""
 import time
 from collections import deque, defaultdict
 
-WINDOW = 10.0            #seconds used for "per second" rates
-MAX_LATENCY_SAMPLES = 1000
+WINDOW = 10.0            # seconds used for "per second" rates
+MAX_LATENCY_SAMPLES = 1000   # keep only the newest samples (bounded memory)
 
-_start = time.time()
-_active = defaultdict(int)          # currently open connections
-_total_conns = 0
-_peak_conns = 0
-_msgs_in = 0
-_msgs_out = 0
+_start = time.time()                # when the server started (for uptime)
+_active = defaultdict(int)          # currently open connections, per protocol
+_total_conns = 0                    # every login since the server started
+_peak_conns = 0                     # highest number open at the same time
+_msgs_in = 0                        # messages received from clients
+_msgs_out = 0                       # messages sent to clients
 _bytes_in = 0
 _bytes_out = 0
-_errors = 0
+_errors = 0                         # error replies sent (bad JSON, wrong password, ...)
 _per_proto = defaultdict(lambda: {"msgs_in": 0, "msgs_out": 0,
                                   "bytes_in": 0, "bytes_out": 0})
 _events_in = deque()                # (timestamp, nbytes) inside the window
