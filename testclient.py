@@ -1,3 +1,8 @@
+"""testclient.py - end-to-end checks against a running server.
+
+Start the server first (python server.py), then run: python testclient.py
+Each check prints PASS or FAIL, and the last line gives the total.
+"""
 import asyncio
 import json
 import sys
@@ -169,5 +174,5 @@ except OSError as e:
     sys.exit(2)
 
 passed = sum(1 for _, ok in results if ok)
-print(f"\n{passed}/5 checks passed")
+print(f"\n{passed}/{len(results)} checks passed")   # counts every check, so new ones are included
 sys.exit(0 if passed == 5 else 1)
