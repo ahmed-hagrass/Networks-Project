@@ -171,7 +171,24 @@ async def main():
     check("6. encapsulation: Arabic, quotes, braces, newline, tab arrive exactly",
           got6 is not None and got6.get("text") == tricky, f"got={got6}")
 
+    # ---- 7. group: members receive, a non-member does not -----------
+    t3 = f"t3_{RUN}"
+    await register(t3)
+    c3, _ = await login(t3, last_seq=c1.last_seq())
+    await c3.quiet()
+    group = f"#g{RUN}"
     for c in (c1, c2b):
+        await c.send({"type": "join", "chat": group})
+        await c.wait_for(lambda m: m.get("type") == "joined")
+    cid7 = f"grp_{RUN}"
+    await c1.send({"type": "send", "cid": cid7, "chat": group, "text": "group only"})
+    got7 = await c2b.wait_for(lambda m: m.get("type") == "msg" and m.get("cid") == cid7)
+    await asyncio.sleep(1.0)          # give a wrong copy time to reach t3
+    leak7 = [m for m in c3.inbox if m.get("cid") == cid7]
+    check("7. group: member receives, non-member does not",
+          got7 is not None and not leak7, f"member got={got7} non-member got={leak7}")
+
+    for c in (c1, c2b, c3):
         await c.close()
 
 
